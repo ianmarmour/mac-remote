@@ -187,7 +187,7 @@ One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0
 | Integration | Library and controller against an in-process fake Apple TV: pairing, wrong code, commands, dropped connection | R2–R9 |
 | Integration | Time from command to receipt over loopback | R10 |
 | Interoperability, manual | Application against the `pyatv` fake device, found over mDNS | R1–R9 |
-| Smoke | The bundle launches and stays up on an Apple silicon macOS runner; Intel is built, not run | R12 |
+| Smoke | The bundle launches, finds an advertised Apple TV, and stays up on an Apple silicon macOS runner; Intel is built, not run | R1, R12 |
 | Review | Only discovery and the session open sockets | R11 |
 
 Load testing does not apply: one user drives one connection.

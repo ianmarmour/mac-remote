@@ -47,7 +47,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 
 A Cargo workspace holds a protocol library and the application. The library is synchronous and uses `std` threads and sockets: one connection carries tens of small messages a second, so an async runtime adds dependencies without a benefit.
 
-The application runs two long-lived threads. The interface thread draws the window and never blocks. The controller thread owns the connection, the settings, and all state; it reads one queue fed by the interface, the discovery thread, and the connection's reader thread. After each change it publishes a full snapshot of the state, and the interface draws the latest one.
+The application runs two long-lived threads. The interface thread draws the window and never blocks. The controller thread owns the connection, the settings, and all state; it reads one queue fed by the interface, the discovery thread, and the connection's reader thread. Pairing and connecting can take seconds, so they run on short-lived threads that report back through the same queue. After each change it publishes a full snapshot of the state, and the interface draws the latest one.
 
 ```mermaid
 flowchart LR
@@ -155,11 +155,11 @@ stateDiagram-v2
   Reconnecting --> Idle: user picks another device
 ```
 
-Reconnection retries after 1, 2, 4, 8, and then every 15 seconds. After 15 idle seconds the controller sends `FetchAttentionState`; no reply within 5 seconds counts as a lost connection. Button and touch commands queued during an outage are discarded, so they never replay.
+Reconnection retries after 1, 2, 4, 8, and then every 15 seconds. After 15 idle seconds the controller sends `FetchAttentionState`; no reply within 5 seconds counts as a lost connection. Commands sent during an outage are discarded, so they never replay. A text edit that a later one replaces is skipped.
 
 #### Data Model
 
-One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0600`, holds the credentials and is replaced atomically on change. The [appendix](#settings-schema) has the schema. Devices are keyed by Bonjour name, the only advertised identifier that does not rotate [[1]](#citations). Renaming an Apple TV therefore requires pairing again.
+One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0600`, holds the credentials and is replaced atomically on change. A damaged file is renamed instead of overwritten. The [appendix](#settings-schema) has the schema. Devices are keyed by Bonjour name, the only advertised identifier that does not rotate [[1]](#citations). Renaming an Apple TV therefore requires pairing again.
 
 ### Alternatives Considered
 

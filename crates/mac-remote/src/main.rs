@@ -1,0 +1,123 @@
+//! Controls the Apple TVs on the local network from a Mac.
+
+use std::{
+    env,
+    error::Error,
+    fs::{self, File},
+    panic,
+    path::Path,
+    process::Command,
+    sync::Mutex,
+};
+
+use companion::Discovery;
+use eframe::{
+    App, CreationContext, Frame, NativeOptions,
+    egui::{Ui, ViewportBuilder},
+};
+use mac_remote::{
+    controller::Controller,
+    interface::{Interface, WINDOW_SIZE},
+    settings::SettingsFile,
+};
+use tracing::{error, info, level_filters::LevelFilter};
+use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt};
+
+/// The name of the application, and of this Mac if it has none.
+const APP_NAME: &str = "Mac Remote";
+/// Where the settings are, relative to the home directory.
+const SETTINGS_PATH: &str = "Library/Application Support/Mac Remote/settings.json";
+/// Where the log is, relative to the home directory. The Console application lists it.
+const LOG_PATH: &str = "Library/Logs/Mac Remote.log";
+
+/// The parts of the application that write to the log. Others could write what the user types.
+const LOGGED_CRATES: [&str; 2] = ["companion", "mac_remote"];
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let home = env::home_dir().ok_or("the home directory is unknown")?;
+    start_log(&home.join(LOG_PATH))?;
+    info!(version = env!("CARGO_PKG_VERSION"), "started");
+    run(&home).inspect_err(|error| error!(%error, "stopped"))
+}
+
+/// Shows the window until the user closes it.
+fn run(home: &Path) -> Result<(), Box<dyn Error>> {
+    let options = NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_title(APP_NAME)
+            .with_inner_size(WINDOW_SIZE)
+            .with_resizable(false)
+            .with_maximize_button(false),
+        ..NativeOptions::default()
+    };
+    let settings = SettingsFile::new(home.join(SETTINGS_PATH));
+    eframe::run_native(
+        APP_NAME,
+        options,
+        Box::new(|context| Ok(Box::new(MacRemote::new(context, settings)?))),
+    )?;
+    Ok(())
+}
+
+/// The running application.
+struct MacRemote {
+    /// Draws the window.
+    interface: Interface,
+    /// Carries out what the user asks for.
+    controller: Controller,
+    /// Searches the network.
+    _discovery: Discovery,
+}
+
+impl MacRemote {
+    /// Starts the threads behind the window.
+    fn new(context: &CreationContext<'_>, settings: SettingsFile) -> companion::Result<Self> {
+        let ctx = context.egui_ctx.clone();
+        let controller = Controller::start(settings, computer_name(), move || {
+            ctx.request_repaint();
+        });
+        Ok(Self {
+            interface: Interface::new(&context.egui_ctx),
+            _discovery: controller.search()?,
+            controller,
+        })
+    }
+}
+
+impl App for MacRemote {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
+        let snapshot = self.controller.snapshot();
+        for command in self.interface.show(ui, &snapshot) {
+            self.controller.send(command);
+        }
+    }
+}
+
+/// Starts a new log, and adds crashes to it.
+fn start_log(path: &Path) -> std::io::Result<()> {
+    if let Some(directory) = path.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    let layer = tracing_subscriber::fmt::layer()
+        .with_writer(Mutex::new(File::create(path)?))
+        .with_ansi(false);
+    let crates = LOGGED_CRATES.map(|name| (name, LevelFilter::DEBUG));
+    tracing_subscriber::registry()
+        .with(layer)
+        .with(Targets::from_iter(crates))
+        .init();
+    panic::set_hook(Box::new(|crash| error!(%crash, "crashed")));
+    Ok(())
+}
+
+/// Returns the name the owner gave this Mac.
+fn computer_name() -> String {
+    Command::new("scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| APP_NAME.to_owned())
+}

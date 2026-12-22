@@ -1,8 +1,13 @@
 //! Client for Companion Link, the protocol that controls an Apple TV.
 
+pub mod connection;
+mod credentials;
 pub mod crypto;
-pub mod error;
+mod error;
 pub mod frame;
 pub mod opack;
 pub mod srp;
 pub mod tlv8;
+
+pub use credentials::{Credentials, InvalidKey, Key};
+pub use error::{Error, Result};

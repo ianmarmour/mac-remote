@@ -10,13 +10,20 @@ publish.workspace = true
 
 [dependencies]
 companion.workspace = true
+eframe.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# Lets the application run on a Linux development machine.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { workspace = true, features = ["x11"] }
 
 [dev-dependencies]
 companion = { workspace = true, features = ["fake"] }
+egui_kittest.workspace = true
 tempfile.workspace = true
 
 [lints]

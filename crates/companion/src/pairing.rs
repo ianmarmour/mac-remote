@@ -1,7 +1,7 @@
 //! The HAP handshakes: pair-setup, which happens once, and pair-verify, which starts every
 //! connection.
 
-use std::{net::SocketAddr, str::FromStr};
+use std::{fmt, net::SocketAddr, str::FromStr};
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use thiserror::Error;
@@ -27,9 +27,15 @@ const AUTHENTICATION_TYPE: Option<(&str, u64)> = Some(("_auTy", 4));
 /// The pairing method that uses a code.
 const METHOD_CODE: u8 = 0;
 
-/// The code an Apple TV shows during pairing.
+/// The code an Apple TV shows during pairing, hidden from debug output.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PairingCode(String);
+
+impl fmt::Debug for PairingCode {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PairingCode(hidden)")
+    }
+}
 
 /// A pairing code is not made of 4 digits.
 #[derive(Debug, Error)]

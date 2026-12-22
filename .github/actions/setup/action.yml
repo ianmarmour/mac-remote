@@ -1,0 +1,24 @@
+name: Set up Rust
+description: Installs the pinned toolchain and restores the dependencies built by an earlier run.
+
+inputs:
+  cache:
+    description: Separates the caches of jobs that build with different options.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install the toolchain
+      shell: bash
+      run: rustup show active-toolchain || rustup toolchain install
+
+    - name: Restore dependencies
+      uses: actions/cache@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+      with:
+        path: |
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/index
+          target
+        key: ${{ inputs.cache }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        restore-keys: ${{ inputs.cache }}-${{ runner.arch }}-

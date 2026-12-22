@@ -13,11 +13,15 @@ publish = false
 [workspace.dependencies]
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 crypto-bigint = { version = "0.7", default-features = false }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
 getrandom = "0.4"
 hkdf = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
 
 [workspace.lints.rust]
 missing_docs = "warn"

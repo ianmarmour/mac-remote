@@ -1,0 +1,278 @@
+# Mac Remote
+
+## Introduction
+
+An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS ships no equivalent. Mac Remote is a native macOS application, written in Rust, that finds the Apple TVs on the local network, pairs with them, and replaces the Siri Remote from a MacBook Pro: navigation, playback, volume, power, app launching, and typing with the Mac's keyboard. It speaks Companion Link, the protocol behind the iPhone's Control Center remote [[1]](#citations), so nothing is installed on the Apple TV.
+
+## Definitions
+
+- **Companion Link**: Apple's device-to-device protocol, advertised over Bonjour as `_companion-link._tcp`.
+- **HAP**: HomeKit Accessory Protocol, whose pairing handshakes Companion Link reuses.
+- **OPACK**: Apple's binary serialization format, which encodes every Companion Link message.
+- **Pair-setup**: the one-time HAP handshake that turns a 4-digit code into long-term keys.
+- **Pair-verify**: the HAP handshake that authenticates each connection with those keys.
+- **TLV8**: the type-length-value format, with 1-byte lengths, that HAP handshakes use.
+
+## Requirements
+
+- **R1**: List every Apple TV on the local network that accepts code pairing within 5 seconds of launch.
+- **R2**: Pair with an Apple TV by entering the 4-digit code it displays, and reject a wrong code with a prompt for the new one.
+- **R3**: Reconnect to the last used Apple TV on launch, and after a lost connection, without user input.
+- **R4**: Send up, down, left, right, select, back, home, play/pause, volume up, and volume down. Holding a control holds the button on the Apple TV.
+- **R5**: Turn a drag on the clickpad into a swipe.
+- **R6**: Drive every R4 control from the keyboard.
+- **R7**: Replace the contents of the focused tvOS text field with text typed on the Mac.
+- **R8**: List the installed apps and launch one.
+- **R9**: Show whether the Apple TV is awake, and wake it or put it to sleep.
+- **R10**: Add no more than 20 ms at p99 between an input event and the matching network write.
+- **R11**: Send no traffic outside the local network.
+- **R12**: Run on macOS 13 and later, on Apple silicon and Intel.
+
+## In Scope
+
+- Discovery, pairing, and control of Apple TVs on the same local network.
+- Several paired Apple TVs, controlled one at a time.
+- An application bundle, published as a GitHub release.
+
+## Out of Scope
+
+- Siri and other voice input.
+- Now-playing artwork and metadata, which need a second protocol (AirPlay 2) and a second pairing.
+- Apple TV (3rd generation) and earlier, HomePods, and televisions with AirPlay built in.
+- Notarization and Mac App Store distribution, which need a paid developer account.
+
+## Design
+
+### Overview
+
+A Cargo workspace holds a protocol library and the application. The library is synchronous and uses `std` threads and sockets: one connection carries tens of small messages a second, so an async runtime adds dependencies without a benefit.
+
+The application runs two long-lived threads. The interface thread draws the window and never blocks. The controller thread owns the connection, the settings, and all state; it reads one queue fed by the interface, the discovery thread, and the connection's reader thread. After each change it publishes a full snapshot of the state, and the interface draws the latest one.
+
+```mermaid
+flowchart LR
+  subgraph Mac["MacBook Pro"]
+    UI["Interface thread"] -- commands --> C["Controller thread"]
+    C -- state snapshots --> UI
+    D["Discovery thread"] -- "found, lost" --> C
+    R["Reader thread"] -- events --> C
+    C --> S[("settings.json")]
+  end
+  D <-- "mDNS, UDP 5353" --> TV["Apple TV"]
+  C -- "Companion Link, TCP" --> TV
+  TV --> R
+```
+
+### Frontend
+
+One 320 × 640 pt window built with `egui`. It shows exactly one of the four screens below, chosen by the connection state. All controls carry accessibility labels.
+
+#### Device List
+
+Shown when no Apple TV is selected. Selecting a paired device connects; selecting an unpaired one starts pairing. A device that restricts pairing to its own home is listed, disabled, with the tvOS setting to change.
+
+#### Pairing Prompt
+
+Four digit boxes that submit on the fourth digit. A wrong code restarts pair-setup, which makes the Apple TV show a new code.
+
+#### Remote
+
+```text
+┌──────────────────────────────┐
+│ ● Living Room  ▾           ⏻ │  ▾ returns to the device list
+│                              │
+│        ╭────────────╮        │
+│        │     ⌃      │        │  ring: directions
+│        │ ‹   ( )  › │        │  centre: select
+│        │     ⌄      │        │  drag: swipe
+│        ╰────────────╯        │
+│     ( ‹ )   ( ▢ )   ( ⏯ )    │  back, home, play/pause
+│     ( − )   ( + )            │  volume
+│ ┌──────────────────────────┐ │
+│ │ Type on Apple TV         │ │  only while a text field is focused
+│ └──────────────────────────┘ │
+│    [ Remote ]  [ Apps ]      │
+└──────────────────────────────┘
+```
+
+| Key | Control |
+| --- | --- |
+| Arrows | Directions |
+| Return | Select |
+| Escape, Delete | Back |
+| H | Home |
+| Space | Play/pause |
+| `-`, `=` | Volume down, up |
+
+Keys go to the text field instead while it has focus. A pointer that moves more than 8 pt starts a swipe. One that stays still for 250 ms starts a hold, and one released earlier is a click. Losing window focus releases every held button.
+
+#### Apps
+
+A searchable list of installed apps, sorted by name. Selecting one launches it and returns to the remote.
+
+### Backend
+
+The controller thread and the protocol library beneath it.
+
+#### Discovery
+
+Browses `_companion-link._tcp.local.` and keeps services whose `rpMd` starts with `AppleTV`. The `rpFl` bits decide whether the device accepts a code: `0x4000` means it does, and `0x04` means it only accepts members of its home [[2]](#citations).
+
+#### Pairing
+
+`PairSetup::start` makes the Apple TV show a code, and `PairSetup::finish` exchanges it for credentials. The controller saves the credentials only after pair-verify succeeds with them. The [appendix](#handshakes) lists the messages.
+
+#### Session
+
+```rust
+impl Session {
+    fn connect(&[SocketAddr], &Credentials, &ClientName, on_event) -> Result<Session>;
+    fn button(&self, Button, ButtonState) -> Result<()>;
+    fn touch(&self, TouchPhase, TouchPoint) -> Result<()>;
+    fn apps(&self) -> Result<Vec<App>>;
+    fn launch(&self, &BundleId) -> Result<()>;
+    fn set_text(&self, &str) -> Result<TextFocus>;
+    fn power_state(&self) -> Result<PowerState>;
+}
+```
+
+Each request waits up to 5 seconds for the response with its transfer ID. The reader thread passes `Power`, `TextFocus`, and `Disconnected` events to the controller. The [appendix](#messages) lists the messages.
+
+#### Controller
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Connecting: select paired device
+  Idle --> AwaitingCode: select unpaired device
+  AwaitingCode --> AwaitingCode: wrong code
+  AwaitingCode --> Connecting: credentials received
+  Connecting --> Connected
+  Connecting --> Idle: credentials rejected, device forgotten
+  Connected --> Reconnecting: connection lost
+  Reconnecting --> Connected
+  Reconnecting --> Idle: user picks another device
+```
+
+Reconnection retries after 1, 2, 4, 8, and then every 15 seconds. After 15 idle seconds the controller sends `FetchAttentionState`; no reply within 5 seconds counts as a lost connection. Button and touch commands queued during an outage are discarded, so they never replay.
+
+#### Data Model
+
+One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0600`, holds the credentials and is replaced atomically on change. The [appendix](#settings-schema) has the schema. Devices are keyed by Bonjour name, the only advertised identifier that does not rotate [[1]](#citations). Renaming an Apple TV therefore requires pairing again.
+
+### Alternatives Considered
+
+- **Media Remote Protocol over AirPlay 2**: adds now-playing metadata, but needs an RTSP control channel, a protobuf data channel, and a second pairing for the same buttons.
+- **Bundling `pyatv`**: complete and proven, but ships a Python runtime inside a Rust application. It is used as the reference and the interoperability peer instead.
+- **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests.
+- **`srp` crate**: version 0.6.0 computes the client proof as `H(A | B | K)` [[3]](#citations), which HAP rejects because it omits the group, user name, and salt.
+- **Keychain**: an ad-hoc signature changes on every build, so macOS would ask for the login password after every update.
+
+## Security
+
+- The 4-digit code authenticates both sides through SRP-6a [[4]](#citations), so a passive listener learns nothing it can use to guess the code.
+- Each connection derives new ChaCha20-Poly1305 keys from an X25519 exchange signed with the Ed25519 keys from pairing. A device that fails verification receives no commands.
+- `settings.json` holds the private keys. **Risk**: any process running as the user can read it and control the paired Apple TVs. Mode `0600` keeps other users out, and removing the Mac under Settings › Remotes and Devices on the Apple TV revokes the key.
+- Codes, keys, and typed text are never logged.
+- Decoders bound every length and nesting depth, because the network is untrusted.
+- macOS 15 and later ask for local network access on first launch [[5]](#citations). Denial leaves the device list empty, so the empty state names the setting.
+
+## Testing
+
+| Level | Covers | Requirements |
+| --- | --- | --- |
+| Unit | Codecs, SRP, and text archives against vectors generated by independent implementations | R2, R7 |
+| Unit | Interface run headless: labels, clicks, holds, drags, keys, screens | R4, R5, R6 |
+| Integration | Library and controller against an in-process fake Apple TV: pairing, wrong code, commands, dropped connection | R2–R9 |
+| Integration | Time from command to receipt over loopback | R10 |
+| Interoperability, manual | Application against the `pyatv` fake device, found over mDNS | R1–R9 |
+| Smoke | The bundle launches and stays up on an Apple silicon macOS runner; Intel is built, not run | R12 |
+| Review | Only discovery and the session open sockets | R11 |
+
+Load testing does not apply: one user drives one connection.
+
+## Metrics and Alarming
+
+The application reports no telemetry (R11). It logs the measurements below to `~/Library/Logs/Mac Remote.log`.
+
+| Metric | Target | Threshold | Response |
+| --- | --- | --- | --- |
+| Request round trip | p99 under 100 ms | 5 s | Reconnect |
+| Connection setup | under 2 s | 5 s per address | Retry with backoff |
+| Lost connections | under 1 per hour awake | 3 per hour | Read the log for the failing request |
+
+## Open Questions
+
+- Does every tvOS version behave as the reference documents? The design is verified against a fake device, not Apple hardware.
+- Which tvOS version first accepts this pairing? The reference does not state one.
+- Does tvOS limit how long an idle Companion Link connection stays open?
+
+## Appendix
+
+### Frames
+
+| Bytes | Field |
+| --- | --- |
+| 1 | Type: 3 pair-setup start, 4 pair-setup next, 5 pair-verify start, 6 pair-verify next, 8 encrypted OPACK |
+| 3 | Payload length, big endian, including the 16-byte tag when encrypted |
+| n | Payload: OPACK |
+
+Encrypted payloads use a 12-byte little-endian counter nonce for each direction, starting at 0, with the 4 header bytes as associated data. Keys come from HKDF-SHA512 over the pair-verify shared secret with an empty salt and the info strings `ClientEncrypt-main` and `ServerEncrypt-main` [[1]](#citations).
+
+### Handshakes
+
+Every message is an OPACK dictionary whose `_pd` entry holds TLV8 data.
+
+| Step | Sender | Pair-setup | Pair-verify |
+| --- | --- | --- | --- |
+| M1 | Mac | Method | X25519 public key |
+| M2 | Apple TV | Salt, SRP public key | X25519 public key, encrypted identifier and signature |
+| M3 | Mac | SRP public key, proof | Encrypted identifier and signature |
+| M4 | Apple TV | Proof | Empty, or an error |
+| M5 | Mac | Encrypted identifier, Ed25519 public key, signature, name | |
+| M6 | Apple TV | Encrypted identifier, Ed25519 public key, signature | |
+
+### Messages
+
+Every message has an identifier `_i`, a type `_t` (1 event, 2 request, 3 response), a transfer ID `_x`, and content `_c`. A failed response carries `_em`.
+
+| Identifier | Type | Content | Purpose |
+| --- | --- | --- | --- |
+| `_systemInfo` | Request | Client name, model, identifiers | Introduce the client |
+| `_touchStart` | Request | `_width` 1000, `_height` 1000 | Register the touch surface |
+| `_sessionStart` | Request | `_srvT` `com.apple.tvremoteservices`, `_sid` | Open a remote session |
+| `TVRCSessionStart` | Request | `ProtocolVersionKey` `1.2` | Enable power queries |
+| `_interest` | Event | `_regEvents` | Subscribe to power events |
+| `_hidC` | Request | `_hidC` button, `_hBtS` 1 down, 2 up | Press or release a button |
+| `_hidT` | Event | `_cx`, `_cy`, `_ns`, `_tPh` 1 press, 3 move, 4 release | Report a touch |
+| `FetchLaunchableApplicationsEvent` | Request | Empty | List apps |
+| `_launchApp` | Request | `_bundleID` | Launch an app |
+| `_tiStart`, `_tiStop` | Request | Empty | Open or close text input |
+| `_tiStarted`, `_tiStopped` | Event | `_tiD` archive | Text field gained or lost focus |
+| `_tiC` | Event | `_tiD` archive | Clear or insert text |
+| `FetchAttentionState` | Request | Empty | Read the power state |
+| `SystemStatus`, `TVSystemStatus` | Event | `state` 1 asleep, 2 screen saver, 3 awake, 4 idle | Power state changed |
+
+### Settings Schema
+
+```json
+{
+  "last_device": "Living Room",
+  "devices": {
+    "Living Room": {
+      "device_id": "UUID chosen by the Apple TV",
+      "device_public_key": "Ed25519, 64 hex digits",
+      "client_id": "UUID chosen by the Mac",
+      "client_secret_key": "Ed25519, 64 hex digits"
+    }
+  }
+}
+```
+
+### Citations
+
+1. [pyatv protocol documentation: Companion Link](https://pyatv.dev/documentation/protocols/#companion-link)
+2. [pyatv 0.18.0 source: `protocols/companion/__init__.py`](https://github.com/postlund/pyatv/blob/v0.18.0/pyatv/protocols/companion/__init__.py)
+3. [`srp` 0.6.0 source: `utils.rs`](https://docs.rs/srp/0.6.0/src/srp/utils.rs.html)
+4. [RFC 5054: Using the Secure Remote Password Protocol for TLS Authentication](https://www.rfc-editor.org/rfc/rfc5054)
+5. [Apple TN3179: Understanding local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)

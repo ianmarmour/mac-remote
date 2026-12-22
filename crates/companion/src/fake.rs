@@ -1,15 +1,29 @@
 //! An Apple TV that runs inside a test.
 
 mod handshake;
+mod remote;
 
 use std::{
     collections::HashMap,
     net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread,
+    time::{Duration, Instant},
 };
 
-use crate::{connection::Connection, crypto::KEY_LENGTH, error::Result};
+use crate::{
+    command::PowerState,
+    connection::Connection,
+    crypto::KEY_LENGTH,
+    error::Result,
+    frame::{FrameType, FrameWriter},
+    opack::Dictionary,
+};
+
+/// How long to wait for something to happen on the device.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// How long to wait between two looks at the device.
+const POLL_INTERVAL: Duration = Duration::from_millis(2);
 
 /// A device that accepts pairing and connections on the loopback interface until it is dropped.
 pub struct FakeAppleTv {
@@ -19,15 +33,42 @@ pub struct FakeAppleTv {
     state: Arc<Mutex<State>>,
 }
 
+/// Something a client did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Received {
+    /// The client changed a button to a state, both given by number.
+    Button(u64, u64),
+    /// The client touched a point, in a phase given by number.
+    Touch(u64, [u64; 2]),
+    /// The client opened an app.
+    Launch(String),
+}
+
 /// What a fake device remembers.
-#[derive(Default)]
 struct State {
     /// The paired clients, by identifier.
     clients: HashMap<String, Client>,
-    /// The sockets of the open connections.
-    connections: Vec<TcpStream>,
+    /// The open connections.
+    connections: Vec<OpenConnection>,
+    /// What clients did.
+    received: Vec<Received>,
+    /// The text of the focused text field, if there is one.
+    text: Option<String>,
+    /// Whether the device sleeps.
+    power: PowerState,
+    /// Whether the device answers.
+    responsiveness: Responsiveness,
     /// Whether the device still runs.
     is_stopped: bool,
+}
+
+/// Whether a device answers requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Responsiveness {
+    /// The device answers.
+    Responsive,
+    /// The device keeps its connections open but answers nothing.
+    Unresponsive,
 }
 
 /// A paired client.
@@ -38,6 +79,14 @@ struct Client {
     name: String,
 }
 
+/// An authenticated connection.
+struct OpenConnection {
+    /// Closes the connection.
+    stream: TcpStream,
+    /// Sends messages to the client.
+    writer: FrameWriter<TcpStream>,
+}
+
 impl FakeAppleTv {
     /// The code the device shows.
     pub const CODE: &str = "1234";
@@ -46,7 +95,15 @@ impl FakeAppleTv {
     pub fn start() -> Self {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("loopback is available");
         let address = listener.local_addr().expect("the listener is bound");
-        let state = Arc::new(Mutex::new(State::default()));
+        let state = Arc::new(Mutex::new(State {
+            clients: HashMap::new(),
+            connections: Vec::new(),
+            received: Vec::new(),
+            text: None,
+            power: PowerState::Awake,
+            responsiveness: Responsiveness::Responsive,
+            is_stopped: false,
+        }));
         let shared = Arc::clone(&state);
         thread::spawn(move || {
             for stream in listener.incoming().map_while(|stream| stream.ok()) {
@@ -79,9 +136,52 @@ impl FakeAppleTv {
 
     /// Closes every open connection.
     pub fn disconnect(&self) {
-        for stream in lock(&self.state).connections.drain(..) {
+        for connection in lock(&self.state).connections.drain(..) {
             // Fails only if the client closed the connection first.
-            let _ = stream.shutdown(Shutdown::Both);
+            let _ = connection.stream.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// Stops answering, as a device that lost its network does.
+    pub fn freeze(&self) {
+        lock(&self.state).responsiveness = Responsiveness::Unresponsive;
+    }
+
+    /// Returns what clients did, once there are at least `count` actions.
+    pub fn received(&self, count: usize) -> Vec<Received> {
+        self.wait(|state| (state.received.len() >= count).then(|| state.received.clone()))
+    }
+
+    /// Waits until the focused text field contains `text`.
+    pub fn wait_for_text(&self, text: &str) {
+        self.wait(|state| (state.text.as_deref() == Some(text)).then_some(()));
+    }
+
+    /// Focuses a text field that contains `text`, or removes the focus.
+    pub fn focus_text(&self, text: Option<&str>) {
+        let mut state = lock(&self.state);
+        state.text = text.map(str::to_owned);
+        let (identifier, content) = match text {
+            Some(_) => ("_tiStarted", remote::text_content(&state)),
+            None => ("_tiStopped", Dictionary::default()),
+        };
+        remote::broadcast(&mut state, identifier, content);
+    }
+
+    /// Puts the device to sleep or wakes it up.
+    pub fn set_power(&self, power: PowerState) {
+        remote::change_power(&mut lock(&self.state), power);
+    }
+
+    /// Polls the state until `condition` returns something.
+    fn wait<T>(&self, condition: impl Fn(&State) -> Option<T>) -> T {
+        let start = Instant::now();
+        loop {
+            if let Some(result) = condition(&lock(&self.state)) {
+                return result;
+            }
+            assert!(start.elapsed() < PATIENCE, "the device never got there");
+            thread::sleep(POLL_INTERVAL);
         }
     }
 }
@@ -104,10 +204,22 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 fn serve(stream: TcpStream, state: &Mutex<State>) -> Result<()> {
     let mut connection = Connection::from_stream(stream)?;
     handshake::run(&mut connection, state)?;
-    connection.socket.0.set_read_timeout(None)?;
-    lock(state)
-        .connections
-        .push(connection.socket.0.try_clone()?);
-    while connection.reader.read().is_ok() {}
+    let Connection {
+        socket,
+        mut reader,
+        writer,
+    } = connection;
+    socket.0.set_read_timeout(None)?;
+    lock(state).connections.push(OpenConnection {
+        stream: socket.0.try_clone()?,
+        writer,
+    });
+    let peer = socket.0.peer_addr()?;
+    while let Ok((FrameType::Message, message)) = reader.read() {
+        let mut state = lock(state);
+        if state.responsiveness == Responsiveness::Responsive {
+            remote::handle(&mut state, peer, &message)?;
+        }
+    }
     Ok(())
 }

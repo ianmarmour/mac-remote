@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Fails a step when any command of a pipeline fails.
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Check that the tag names the version
+        run: '[ "$GITHUB_REF_NAME" = "v$(cargo pkgid --package mac-remote | sed "s/.*[#@]//")" ]'
+      - uses: ./.github/actions/setup
+        with:
+          cache: build
+      - run: packaging/bundle.sh
+      - run: packaging/smoke-test.sh
+      - name: Publish the release with the notes from the tag
+        run: |
+          gh release create "$GITHUB_REF_NAME" target/bundle/Mac-Remote.zip \
+            --verify-tag --title "Mac Remote ${GITHUB_REF_NAME#v}" --notes-from-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

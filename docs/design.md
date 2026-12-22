@@ -126,17 +126,18 @@ Browses `_companion-link._tcp.local.` and keeps services whose `rpMd` starts wit
 
 ```rust
 impl Session {
-    fn connect(&[SocketAddr], &Credentials, &ClientName, on_event) -> Result<Session>;
-    fn button(&self, Button, ButtonState) -> Result<()>;
-    fn touch(&self, TouchPhase, TouchPoint) -> Result<()>;
-    fn apps(&self) -> Result<Vec<App>>;
-    fn launch(&self, &BundleId) -> Result<()>;
-    fn set_text(&self, &str) -> Result<TextFocus>;
-    fn power_state(&self) -> Result<PowerState>;
+    fn connect(&[SocketAddr], &Credentials, client_name: &str, on_event) -> Result<Session>;
+    fn button(&mut self, Button, ButtonState) -> Result<()>;
+    fn touch(&mut self, TouchPhase, TouchPoint) -> Result<()>;
+    fn apps(&mut self) -> Result<Vec<App>>;
+    fn launch(&mut self, &BundleId) -> Result<()>;
+    fn text_focus(&mut self) -> Result<TextFocus>;
+    fn set_text(&mut self, &str) -> Result<TextFocus>;
+    fn power_state(&mut self) -> Result<PowerState>;
 }
 ```
 
-Each request waits up to 5 seconds for the response with its transfer ID. The reader thread passes `Power`, `TextFocus`, and `Disconnected` events to the controller. The [appendix](#messages) lists the messages.
+Each request waits up to 5 seconds for the response with its transfer ID. The reader thread passes `Power`, `Text`, and `Disconnected` events to the controller. The Apple TV describes a text field that already has focus only when text input opens, so `text_focus` and `set_text` reopen it. The [appendix](#messages) lists the messages.
 
 #### Controller
 

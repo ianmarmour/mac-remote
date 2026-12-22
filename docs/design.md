@@ -79,7 +79,7 @@ Four digit boxes that submit on the fourth digit. A wrong code restarts pair-set
 
 ```text
 ┌──────────────────────────────┐
-│ ● Living Room  ▾           ⏻ │  ▾ returns to the device list
+│ ‹ Living Room           ●  ⏻ │  ‹ returns to the device list
 │                              │
 │        ╭────────────╮        │
 │        │     ⌃      │        │  ring: directions
@@ -104,7 +104,7 @@ Four digit boxes that submit on the fourth digit. A wrong code restarts pair-set
 | Space | Play/pause |
 | `-`, `=` | Volume down, up |
 
-Keys go to the text field instead while it has focus. A pointer that moves more than 8 pt starts a swipe. One that stays still for 250 ms starts a hold, and one released earlier is a click. Losing window focus releases every held button.
+The text field takes keyboard focus when it appears, and keys go to it instead until Return or Escape gives them back. A pointer that moves more than 8 pt starts a swipe. One that stays still for 250 ms starts a hold, and one released earlier is a click. A swipe starts in the center of the touch surface, so it has the same room in every direction. Losing window focus releases every held button.
 
 #### Apps
 
@@ -174,7 +174,7 @@ One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0
 - The 4-digit code authenticates both sides through SRP-6a [[4]](#citations), so a passive listener learns nothing it can use to guess the code.
 - Each connection derives new ChaCha20-Poly1305 keys from an X25519 exchange signed with the Ed25519 keys from pairing. A device that fails verification receives no commands.
 - `settings.json` holds the private keys. **Risk**: any process running as the user can read it and control the paired Apple TVs. Mode `0600` keeps other users out, and removing the Mac under Settings › Remotes and Devices on the Apple TV revokes the key.
-- Codes, keys, and typed text are never logged.
+- Codes, keys, and typed text are never logged. The log accepts messages only from the application and the protocol library, not from the window toolkit.
 - Decoders bound every length and nesting depth, because the network is untrusted.
 - macOS 15 and later ask for local network access on first launch [[5]](#citations). Denial leaves the device list empty, so the empty state names the setting.
 

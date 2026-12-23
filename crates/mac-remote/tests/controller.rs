@@ -92,7 +92,7 @@ fn connect(directory: &TempDir, device: &FakeAppleTv) -> Controller {
     controller.send(Command::Select(DEVICE_NAME.into()));
     wait_for_step(&controller, PairingStep::AwaitingCode);
     submit(&controller, FakeAppleTv::CODE);
-    wait_for_remote(&controller, |remote| remote.apps.len() == 3);
+    wait_for_remote(&controller, |remote| remote.power.is_some());
     controller
 }
 
@@ -110,9 +110,7 @@ fn a_wrong_code_can_be_corrected() {
 
     submit(&controller, FakeAppleTv::CODE);
     wait_for_remote(&controller, |remote| {
-        remote.link == Link::Connected
-            && remote.power == Some(PowerState::Awake)
-            && remote.apps.len() == 3
+        remote.link == Link::Connected && remote.power == Some(PowerState::Awake)
     });
     assert_eq!(device.client_names(), [CLIENT_NAME]);
     assert_eq!(controller.snapshot().notice, None);
@@ -140,16 +138,14 @@ fn commands_reach_the_device() {
     let center = TouchPoint::from_fractions(0.5, 0.5);
     controller.send(Command::Touch(TouchPhase::Began, center));
     controller.send(Command::Touch(TouchPhase::Ended, center));
-    controller.send(Command::Launch("com.example.music".into()));
     controller.send(Command::Button(Button::Sleep, ButtonState::Released));
     assert_eq!(
-        device.received(6),
+        device.received(5),
         [
             Received::Button(7, 1),
             Received::Button(7, 2),
             Received::Touch(1, [500, 500]),
             Received::Touch(4, [500, 500]),
-            Received::Launch("com.example.music".to_owned()),
             Received::Button(12, 2),
         ]
     );

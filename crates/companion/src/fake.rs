@@ -40,8 +40,6 @@ pub enum Received {
     Button(u64, u64),
     /// The client touched a point, in a phase given by number.
     Touch(u64, [u64; 2]),
-    /// The client opened an app.
-    Launch(String),
 }
 
 /// What a fake device remembers.

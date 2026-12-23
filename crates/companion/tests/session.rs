@@ -6,8 +6,8 @@ use std::{
 };
 
 use companion::{
-    BundleId, Button, ButtonState, Credentials, Error, Event, PairSetup, PowerState, Session,
-    TextFocus, TouchPhase, TouchPoint,
+    Button, ButtonState, Credentials, Error, Event, PairSetup, PowerState, Session, TextFocus,
+    TouchPhase, TouchPoint,
     fake::{FakeAppleTv, Received},
 };
 
@@ -62,21 +62,6 @@ fn buttons_and_swipes_arrive_in_order() {
             Received::Touch(4, [1000, 500]),
         ]
     );
-}
-
-#[test]
-fn apps_are_sorted_and_can_be_launched() {
-    let device = FakeAppleTv::start();
-    let (mut session, _events) = connect(&device);
-    let apps = session.apps().unwrap();
-    let names: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
-    assert_eq!(names, ["arcade", "Music", "Video"]);
-    session.launch(&apps[1].id).unwrap();
-    assert_eq!(
-        device.received(1),
-        [Received::Launch("com.example.music".to_owned())]
-    );
-    assert_eq!(apps[1].id, BundleId::from("com.example.music"));
 }
 
 #[test]

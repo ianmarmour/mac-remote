@@ -17,7 +17,7 @@ use pairing::PairingPrompt;
 use remote::RemoteScreen;
 
 /// The size of the window's content.
-pub const WINDOW_SIZE: [f32; 2] = [320.0, 640.0];
+pub const WINDOW_SIZE: [f32; 2] = [320.0, 580.0];
 
 /// Draws the window and collects what the user asks for.
 #[derive(Debug, Default)]
@@ -70,7 +70,7 @@ impl Interface {
 
 #[cfg(test)]
 mod tests {
-    use companion::{App, Button, ButtonState, PowerState, TextFocus, TouchPhase, TouchPoint};
+    use companion::{Button, ButtonState, PowerState, TextFocus, TouchPhase, TouchPoint};
     use eframe::egui::{Event, Key, Modifiers, Pos2, vec2};
     use egui_kittest::{Harness, kittest::Queryable};
 
@@ -131,12 +131,6 @@ mod tests {
                 link: Link::Connected,
                 power: Some(PowerState::Awake),
                 text: TextFocus::Unfocused,
-                apps: ["Music", "Photos", "TV"]
-                    .map(|name| App {
-                        id: name.into(),
-                        name: name.to_owned(),
-                    })
-                    .into(),
             };
             change(&mut remote);
             Self::open(Stage::Controlling(remote))
@@ -336,19 +330,6 @@ mod tests {
 
         window.update_remote(|remote| remote.text = TextFocus::Unfocused);
         assert!(!window.shows("Type on Apple TV"));
-    }
-
-    #[test]
-    fn apps_can_be_searched_and_launched() {
-        let mut window = Window::remote(|_| {});
-        window.click("Apps");
-        assert!(window.shows("Music") && window.shows("Photos"));
-        window.click("Search");
-        window.type_text("pho");
-        assert!(!window.shows("Music"));
-        window.click("Photos");
-        assert_eq!(window.commands(), [Command::Launch("Photos".into())]);
-        assert!(window.shows("Select"));
     }
 
     #[test]

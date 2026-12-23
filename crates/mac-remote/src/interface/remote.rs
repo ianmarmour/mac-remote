@@ -2,8 +2,8 @@
 
 use companion::{Button, ButtonState, PowerState, TextFocus};
 use eframe::egui::{
-    Align, CornerRadius, Id, Layout, Rect, Response, RichText, ScrollArea, Sense, StrokeKind,
-    TextEdit, Ui, pos2, vec2,
+    Align, CornerRadius, Id, Layout, Rect, Response, RichText, Sense, StrokeKind, TextEdit, Ui,
+    pos2, vec2,
 };
 
 use super::{
@@ -31,34 +31,18 @@ const BUTTON_GAP: f32 = 24.0;
 const VOLUME_SIZE: [f32; 2] = [240.0, 52.0];
 /// The size of the symbols on the control for the volume.
 const VOLUME_ICON_SIZE: f32 = 18.0;
-/// The height of the buttons that switch between the remote and the apps.
-const TAB_HEIGHT: f32 = 36.0;
 /// The distance between groups of controls.
 const GROUP_GAP: f32 = 18.0;
-
-/// The part of the remote that is visible.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum Tab {
-    /// The buttons.
-    #[default]
-    Remote,
-    /// The installed apps.
-    Apps,
-}
 
 /// The remote, which remembers what is only relevant on this Mac.
 #[derive(Debug, Default)]
 pub struct RemoteScreen {
-    /// The part that is visible.
-    tab: Tab,
     /// The clickpad.
     clickpad: Clickpad,
     /// The button that the pointer holds, other than on the clickpad.
     pointer: Option<Button>,
     /// The text field for the Apple TV.
     text: TextMirror,
-    /// The text to search the apps for.
-    search: String,
 }
 
 impl RemoteScreen {
@@ -70,35 +54,14 @@ impl RemoteScreen {
             self.clickpad = Clickpad::default();
             self.pointer = None;
         }
-        let held = self.apply_keys(ui, is_connected, commands);
+        let held = apply_keys(ui, is_connected, commands);
         show_header(ui, remote, commands);
         ui.add_space(GROUP_GAP);
-        let tabs_height = TAB_HEIGHT + GROUP_GAP;
-        let content = vec2(ui.available_width(), ui.available_height() - tabs_height);
-        ui.allocate_ui_with_layout(content, Layout::top_down(Align::Center), |ui| {
-            ui.set_min_size(content);
-            ui.add_enabled_ui(is_connected, |ui| match self.tab {
-                Tab::Remote => self.show_buttons(ui, remote, &held, commands),
-                Tab::Apps => self.show_apps(ui, remote, commands),
+        ui.with_layout(Layout::top_down(Align::Center), |ui| {
+            ui.add_enabled_ui(is_connected, |ui| {
+                self.show_buttons(ui, remote, &held, commands);
             });
         });
-        self.show_tabs(ui);
-    }
-
-    /// Sends what the keyboard did, and returns the buttons it holds.
-    fn apply_keys(&self, ui: &Ui, is_connected: bool, commands: &mut Vec<Command>) -> Vec<Button> {
-        let plugin = ui.ctx().plugin::<RemoteKeys>();
-        let mut keys = plugin.lock();
-        keys.mode = match self.tab {
-            Tab::Remote => KeyMode::Remote,
-            Tab::Apps => KeyMode::Interface,
-        };
-        let changes = keys.take_changes();
-        if is_connected {
-            let changes = changes.into_iter();
-            commands.extend(changes.map(|(button, state)| Command::Button(button, state)));
-        }
-        keys.held_buttons()
     }
 
     /// Draws the buttons.
@@ -204,43 +167,19 @@ impl RemoteScreen {
             commands.push(Command::Button(button, ButtonState::Released));
         }
     }
+}
 
-    /// Draws the installed apps that match the search.
-    fn show_apps(&mut self, ui: &mut Ui, remote: &Remote, commands: &mut Vec<Command>) {
-        text_field(ui, &mut self.search, "Search");
-        let search = self.search.trim().to_lowercase();
-        ScrollArea::vertical().show(ui, |ui| {
-            for app in &remote.apps {
-                if app.name.to_lowercase().contains(&search)
-                    && widgets::row(ui, &app.name, None, None).clicked()
-                {
-                    commands.push(Command::Launch(app.id.clone()));
-                    self.tab = Tab::Remote;
-                    self.search.clear();
-                    break;
-                }
-            }
-        });
+/// Sends what the keyboard did, and returns the buttons it holds.
+fn apply_keys(ui: &Ui, is_connected: bool, commands: &mut Vec<Command>) -> Vec<Button> {
+    let plugin = ui.ctx().plugin::<RemoteKeys>();
+    let mut keys = plugin.lock();
+    keys.mode = KeyMode::Remote;
+    let changes = keys.take_changes();
+    if is_connected {
+        let changes = changes.into_iter();
+        commands.extend(changes.map(|(button, state)| Command::Button(button, state)));
     }
-
-    /// Draws the buttons that switch between the remote and the apps.
-    fn show_tabs(&mut self, ui: &mut Ui) {
-        ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-            let size = vec2(ui.available_width(), TAB_HEIGHT);
-            ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-                ui.columns(2, |columns| {
-                    let tabs = [(Tab::Remote, "Remote"), (Tab::Apps, "Apps")];
-                    for (ui, (tab, label)) in columns.iter_mut().zip(tabs) {
-                        ui.vertical_centered_justified(|ui| {
-                            if ui.selectable_label(self.tab == tab, label).clicked() {
-                                self.tab = tab;
-                            }
-                        });
-                    }
-                });
-            });
-        });
-    }
+    keys.held_buttons()
 }
 
 /// Draws the bar with the Apple TV's name and power button.
@@ -291,7 +230,7 @@ fn show_device(ui: &mut Ui, remote: &Remote) -> Response {
         pos2(icon.x + LEAVE_ICON_SIZE, rect.top()),
         pos2(light.x - LIGHT_DIAMETER, rect.bottom()),
     );
-    widgets::lines(ui, text, &name, Some(status));
+    widgets::lines(ui, text, &name, status);
     let description = format!("{name}, {status}. Show all Apple TVs");
     widgets::describe(ui, &response, &description);
     response
@@ -306,19 +245,6 @@ fn hold(held: &[Button], button: Button) -> Hold {
     }
 }
 
-/// Adds a text field as wide as the window. The hint also describes it to assistive technology.
-fn text_field(ui: &mut Ui, text: &mut String, hint: &'static str) -> Response {
-    let field = TextEdit::singleline(text)
-        .id(Id::unique(hint))
-        .hint_text(RichText::new(hint).color(theme::SECONDARY))
-        .margin(vec2(12.0, 9.0))
-        .desired_width(f32::INFINITY);
-    let response = ui.add(field);
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_label(hint));
-    response
-}
-
 /// A text field that follows the focused one on the Apple TV.
 #[derive(Debug, Default)]
 struct TextMirror {
@@ -329,6 +255,9 @@ struct TextMirror {
 }
 
 impl TextMirror {
+    /// What the empty text field shows, which also describes it to assistive technology.
+    const HINT: &str = "Type on Apple TV";
+
     /// Draws the text field while the Apple TV has one.
     fn show(&mut self, ui: &mut Ui, focus: &TextFocus, commands: &mut Vec<Command>) {
         let TextFocus::Focused(reported) = focus else {
@@ -336,15 +265,22 @@ impl TextMirror {
             return;
         };
         let has_appeared = self.seen.is_none();
-        let hint = "Type on Apple TV";
-        let is_editing = ui.memory(|memory| memory.has_focus(Id::unique(hint)));
+        let id = Id::unique(Self::HINT);
+        let is_editing = ui.memory(|memory| memory.has_focus(id));
         if self.seen.as_ref() != Some(reported) {
             if has_appeared || !is_editing {
                 self.text.clone_from(reported);
             }
             self.seen = Some(reported.clone());
         }
-        let response = text_field(ui, &mut self.text, hint);
+        let field = TextEdit::singleline(&mut self.text)
+            .id(id)
+            .hint_text(RichText::new(Self::HINT).color(theme::SECONDARY))
+            .margin(vec2(12.0, 9.0))
+            .desired_width(f32::INFINITY);
+        let response = ui.add(field);
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.set_label(Self::HINT));
         if has_appeared {
             response.request_focus();
         }

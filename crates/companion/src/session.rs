@@ -10,7 +10,7 @@ use std::{
 use tracing::{debug, info, warn};
 
 use crate::{
-    command::{App, BundleId, Button, ButtonState, PowerState, TouchPhase, TouchPoint},
+    command::{Button, ButtonState, PowerState, TouchPhase, TouchPoint},
     connection::{Connection, ERROR_MESSAGE, RESPONSE_TIMEOUT, Socket},
     credentials::Credentials,
     crypto::random_bytes,
@@ -141,28 +141,6 @@ impl Session {
             ("_cy", u64::from(point.y).into()),
         ]);
         self.send_event("_hidT", content)
-    }
-
-    /// Returns the installed apps, sorted by name.
-    pub fn apps(&mut self) -> Result<Vec<App>> {
-        let content = self.request("FetchLaunchableApplicationsEvent", Dictionary::default())?;
-        let mut apps: Vec<App> = content
-            .iter()
-            .filter_map(|(id, name)| {
-                Some(App {
-                    id: id.as_str()?.into(),
-                    name: name.as_str()?.to_owned(),
-                })
-            })
-            .collect();
-        apps.sort_by_cached_key(|app| app.name.to_lowercase());
-        Ok(apps)
-    }
-
-    /// Opens an app.
-    pub fn launch(&mut self, app: &BundleId) -> Result<()> {
-        let content = Dictionary::from([("_bundleID", app.0.as_str().into())]);
-        self.request("_launchApp", content).map(drop)
     }
 
     /// Returns whether the Apple TV sleeps.

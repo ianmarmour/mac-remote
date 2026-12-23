@@ -31,9 +31,7 @@ pub fn show(ui: &mut Ui, devices: &[ListedDevice], commands: &mut Vec<Command>) 
                 Access::Restricted => (format!("{} · Pairing is off", device.model), None),
             };
             let is_enabled = device.access != Access::Restricted;
-            let row = ui.add_enabled_ui(is_enabled, |ui| {
-                widgets::row(ui, &name, Some(&detail), icon)
-            });
+            let row = ui.add_enabled_ui(is_enabled, |ui| widgets::row(ui, &name, &detail, icon));
             if row.inner.clicked() {
                 commands.push(Command::Select(device.name.clone()));
             }

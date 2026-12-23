@@ -11,8 +11,8 @@ use std::{
 };
 
 use companion::{
-    App, BundleId, Button, ButtonState, DeviceName, Discovery, DiscoveryEvent, PairingCode,
-    PowerState, Result, TextFocus, TouchPhase, TouchPoint,
+    Button, ButtonState, DeviceName, Discovery, DiscoveryEvent, PairingCode, PowerState, Result,
+    TextFocus, TouchPhase, TouchPoint,
 };
 
 use crate::settings::SettingsFile;
@@ -33,8 +33,6 @@ pub enum Command {
     Touch(TouchPhase, TouchPoint),
     /// Replace the text of the focused text field.
     SetText(String),
-    /// Open an app.
-    Launch(BundleId),
 }
 
 /// Everything the interface shows.
@@ -109,8 +107,6 @@ pub struct Remote {
     pub power: Option<PowerState>,
     /// Its focused text field.
     pub text: TextFocus,
-    /// Its apps, sorted by name.
-    pub apps: Vec<App>,
 }
 
 /// Whether commands reach an Apple TV.

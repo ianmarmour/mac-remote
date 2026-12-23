@@ -14,7 +14,7 @@ mkdir -p "$(dirname "$log")" "$settings"
 # Waits until the last message in the log that contains $1 also contains $2.
 expect() {
   SECONDS=0
-  until grep "$1" "$log" | tail -1 | grep --quiet "$2"; do
+  until [[ $(grep "$1" "$log" | tail -1) == *"$2"* ]]; do
     if ((SECONDS > patience)); then
       echo "the log doesn't say: $1 $2"
       screencapture -x failure.png

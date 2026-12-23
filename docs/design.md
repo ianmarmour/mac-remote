@@ -69,7 +69,7 @@ flowchart LR
 
 ### Frontend
 
-One window of up to 256 × 560 pt, built with `egui`. It shows exactly one of the three screens below, chosen by the connection state. All controls carry accessibility labels.
+One window of up to 224 × 528 pt, built with `egui`. It shows exactly one of the three screens below, chosen by the connection state. All controls carry accessibility labels.
 
 #### Menu Bar
 

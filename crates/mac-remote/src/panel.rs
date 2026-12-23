@@ -4,8 +4,8 @@ use eframe::egui::{Pos2, Rect, pos2};
 
 use crate::interface::WINDOW_SIZE;
 
-/// The distance between the window and the edges of the screen.
-const GAP: f32 = 6.0;
+/// The distance between the window and the edges of the screen or the menu bar.
+const GAP: f32 = 10.0;
 
 /// Whether the window is visible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,14 +68,13 @@ impl Default for Panel {
     }
 }
 
-/// Returns where the window goes: centered right below the icon, but within the screen. The empty
-/// margin of the window separates its content from the menu bar.
+/// Returns where the window goes: centered below the icon, but within the screen.
 pub fn position_below(icon: Rect, screen: Rect) -> Pos2 {
     let width = WINDOW_SIZE[0];
     let left = (icon.center().x - width / 2.0)
         .min(screen.right() - GAP - width)
         .max(screen.left() + GAP);
-    pos2(left, icon.bottom())
+    pos2(left, icon.bottom() + GAP)
 }
 
 #[cfg(test)]
@@ -115,8 +114,8 @@ mod tests {
             let icon = Rect::from_min_size(pos2(x, 0.0), vec2(30.0, 24.0));
             position_below(icon, screen)
         };
-        assert_eq!(below(1500.0), pos2(1387.0, 24.0));
-        assert_eq!(below(1960.0), pos2(1738.0, 24.0));
-        assert_eq!(below(1000.0), pos2(1006.0, 24.0));
+        assert_eq!(below(1500.0), pos2(1403.0, 34.0));
+        assert_eq!(below(1960.0), pos2(1766.0, 34.0));
+        assert_eq!(below(1000.0), pos2(1010.0, 34.0));
     }
 }

@@ -10,7 +10,7 @@ mod remote;
 mod theme;
 mod widgets;
 
-use eframe::egui::{Align, CentralPanel, Context, Frame, Layout, Margin, RichText, Ui};
+use eframe::egui::{Align, CentralPanel, Context, Frame, Layout, RichText, Ui};
 
 use crate::controller::{Command, Snapshot, Stage};
 use glass::Panes;
@@ -21,8 +21,8 @@ use remote::RemoteScreen;
 pub use glass::Pane;
 pub use theme::{Appearance, Contrast, Glass, Motion};
 
-/// The largest size of the window's content. The window is transparent around the glass.
-pub const WINDOW_SIZE: [f32; 2] = [256.0, 560.0];
+/// The largest size of the window's content, which is transparent between the pieces of glass.
+pub const WINDOW_SIZE: [f32; 2] = [224.0, 528.0];
 
 /// Draws the window and collects what the user asks for.
 #[derive(Debug, Default)]
@@ -62,10 +62,9 @@ impl Interface {
         let mut commands = Vec::new();
         // An earlier pass for the same frame may have left some.
         glass::take(ui.ctx());
-        let frame = Frame::new().inner_margin(Margin::same(theme::MARGIN));
-        CentralPanel::default().frame(frame).show(ui, |ui| {
+        CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
             // The window may be smaller until it fits the glass of this frame.
-            ui.set_max_height(WINDOW_SIZE[1] - 2.0 * f32::from(theme::MARGIN));
+            ui.set_max_height(WINDOW_SIZE[1]);
             if !matches!(snapshot.stage, Stage::Controlling(_)) {
                 self.remote = RemoteScreen::default();
                 ui.ctx().plugin::<RemoteKeys>().lock().mode = KeyMode::Interface;
@@ -101,7 +100,7 @@ impl Interface {
 /// Returns the height of a window that fits some glass.
 pub fn height(panes: &[Pane]) -> f32 {
     let bottom = panes.iter().map(|pane| pane.rect.bottom());
-    (bottom.fold(0.0, f32::max) + f32::from(theme::MARGIN)).ceil()
+    bottom.fold(1.0, f32::max).ceil()
 }
 
 /// Tells the user about a problem, if there is one.
@@ -406,9 +405,8 @@ mod tests {
         }
         // The name, the clickpad, the buttons, the volume, and the text field.
         assert_eq!(rows.len(), 5);
-        let margin = f32::from(theme::MARGIN);
         for (_, rect) in rows {
-            assert_eq!(rect.x_range(), Rangef::new(margin, WINDOW_SIZE[0] - margin));
+            assert_eq!(rect.x_range(), Rangef::new(0.0, WINDOW_SIZE[0]));
         }
     }
 

@@ -2,11 +2,17 @@
 
 use companion::DeviceName;
 use eframe::egui::{
-    Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Id, Key, Rect, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, UiBuilder, vec2,
+    Align2, Color32, CornerRadius, Frame, Id, Key, Rect, Sense, Stroke, StrokeKind, TextEdit, Ui,
+    UiBuilder,
+    epaint::text::VariationCoords,
+    text::{LayoutJob, TextFormat},
+    vec2,
 };
 
-use super::theme::{self, Palette};
+use super::{
+    theme::{self, Palette},
+    widgets,
+};
 use crate::controller::{Command, PairingStep};
 
 /// The number of digits in a code.
@@ -41,7 +47,7 @@ impl PairingPrompt {
         commands: &mut Vec<Command>,
     ) {
         let is_new_step = self.step.replace(step) != Some(step);
-        ui.heading(format!("Pair with {device}"));
+        widgets::heading(ui, format!("Pair with {device}"));
         ui.add_space(8.0);
         match step {
             PairingStep::Requesting => progress(ui, "Asking for a code…"),
@@ -109,13 +115,13 @@ impl PairingPrompt {
                 StrokeKind::Inside,
             );
             if let Some(character) = digits.next() {
-                ui.painter().text(
-                    digit.center(),
-                    Align2::CENTER_CENTER,
-                    character,
-                    FontId::new(DIGIT_SIZE, FontFamily::Monospace),
-                    palette.primary,
-                );
+                let format = TextFormat {
+                    coords: VariationCoords::new([("opsz", DIGIT_SIZE)]),
+                    ..TextFormat::simple(theme::font(DIGIT_SIZE), palette.primary)
+                };
+                let job = LayoutJob::single_section(character.into(), format);
+                let text = ui.painter().layout_job(job);
+                widgets::lines(ui, digit, Align2::CENTER_CENTER, &[text]);
             }
         }
     }

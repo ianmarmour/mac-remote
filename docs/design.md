@@ -79,7 +79,7 @@ The window stays above the windows of other applications until the next click on
 
 #### Glass
 
-The window is transparent and as small as its content, which floats over the desktop on separate pieces of glass, like the controls in the Control Center.
+The window is transparent and as small as its content, which floats over the desktop on separate pieces of glass, like the controls in the Control Center. The text also has the font, sizes, and weights of the Control Center: 12 pt titles in San Francisco Semibold, and 11 pt details in San Francisco Regular. The application reads the font from the system, because its license doesn't allow to distribute it.
 
 macOS draws the glass. The interface reports the position, corner radius, and opacity of each piece after every frame, and the application moves an `NSGlassEffectView` there [[8]](#citations). These views are in a second window right behind the one that `egui` draws on. It never takes the keyboard focus, because macOS 27 draws clearer glass in the window that has it, and symbols are hard to read on that. It also leaves room for the shadows around the glass, and lets clicks through. These views follow the Liquid Glass setting of the system and its setting to reduce transparency. A faint shade under each piece keeps the glass darker than the symbols on it, even over a white window. Before macOS 26, an `NSVisualEffectView` blurs the desktop instead.
 

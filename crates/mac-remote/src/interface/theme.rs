@@ -3,16 +3,18 @@
 use std::{fs, sync::Arc};
 
 use eframe::egui::{
-    Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Id, Stroke,
-    TextStyle, Theme, Ui, vec2,
+    Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Id,
+    Stroke, TextStyle, Theme, Ui, epaint::text::VariationCoords, vec2,
 };
 
-/// The size of headings.
-pub const HEADING_SIZE: f32 = 15.0;
 /// The size of most text.
-pub const BODY_SIZE: f32 = 13.0;
+pub const BODY_SIZE: f32 = 12.0;
 /// The size of less important text.
 pub const SMALL_SIZE: f32 = 11.0;
+/// How much macOS spreads the letters of less important text.
+pub const SMALL_SPACING: f32 = 0.06;
+/// The weight of titles, for fonts that have more than one.
+pub const TITLE_WEIGHT: f32 = 590.0;
 /// The distance between two pieces of glass.
 pub const GAP: f32 = 10.0;
 /// The corner radius of controls that share a piece of glass.
@@ -20,6 +22,9 @@ pub const CORNER_RADIUS: u8 = 12;
 
 /// The font of macOS. Other systems use the one that comes with `egui`.
 const SYSTEM_FONT: &str = "/System/Library/Fonts/SFNS.ttf";
+/// The size that the letters of the font are made for. macOS uses the ones for this size in all smaller
+/// text, which are wider and further apart than the ones for headlines.
+const OPTICAL_SIZE: f32 = 17.0;
 /// How long something takes to appear or disappear, in seconds.
 const ANIMATION_TIME: f32 = 0.2;
 
@@ -146,9 +151,11 @@ pub fn prepare(ctx: &Context) {
     if let Ok(font) = fs::read(SYSTEM_FONT) {
         let mut fonts = FontDefinitions::default();
         let name = "system".to_owned();
-        fonts
-            .font_data
-            .insert(name.clone(), Arc::new(FontData::from_owned(font)));
+        let font = FontData::from_owned(font).tweak(FontTweak {
+            coords: VariationCoords::new([("opsz", OPTICAL_SIZE)]),
+            ..FontTweak::default()
+        });
+        fonts.font_data.insert(name.clone(), Arc::new(font));
         fonts
             .families
             .entry(FontFamily::Proportional)
@@ -168,7 +175,6 @@ pub fn apply(ctx: &Context, appearance: Appearance) {
     let palette = Palette::new(appearance.contrast);
     ctx.style_mut_of(Theme::Dark, |style| {
         style.text_styles.extend([
-            (TextStyle::Heading, font(HEADING_SIZE)),
             (TextStyle::Body, font(BODY_SIZE)),
             (TextStyle::Button, font(BODY_SIZE)),
             (TextStyle::Small, font(SMALL_SIZE)),

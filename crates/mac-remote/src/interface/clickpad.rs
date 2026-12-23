@@ -19,9 +19,11 @@ const RADIUS: f32 = 32.0;
 /// The diameter of the part that selects.
 const CENTER_DIAMETER: f32 = 84.0;
 /// The distance between the center and the symbols for directions.
-const SYMBOL_DISTANCE: f32 = 88.0;
+const SYMBOL_DISTANCE: f32 = 82.0;
 /// The size of the symbols for directions.
 const SYMBOL_SIZE: f32 = 16.0;
+/// The diameter of the highlight around a symbol, which is almost as large as the round buttons.
+const HIGHLIGHT_DIAMETER: f32 = 48.0;
 /// The diameter of the mark that follows a swipe.
 const SWIPE_MARK_DIAMETER: f32 = 24.0;
 /// How far the pointer moves before a press becomes a swipe.
@@ -195,7 +197,12 @@ impl Clickpad {
                     continue;
                 };
                 let position = center + direction * SYMBOL_DISTANCE;
-                painter.circle(position, SYMBOL_SIZE, fill, widgets::outline(response));
+                painter.circle(
+                    position,
+                    HIGHLIGHT_DIAMETER / 2.0,
+                    fill,
+                    widgets::outline(response),
+                );
                 icon.paint(ui, position, SYMBOL_SIZE);
             }
             if let (Gesture::Swiping { .. }, Some(position)) = (self.gesture, pointer) {

@@ -26,7 +26,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - **R9**: Add no more than 20 ms at p99 between an input event and the matching network write.
 - **R10**: Send no traffic outside the local network.
 - **R11**: Run on macOS 13 and later, on Apple silicon and Intel.
-- **R12**: Show and hide the remote with one click on an icon in the menu bar.
+- **R12**: Show and hide the remote with one click on an icon in the menu bar, and hide it with a click anywhere else outside the remote.
 - **R13**: Open on a Mac with the default security settings.
 - **R14**: Look like a part of macOS, and follow its settings for Liquid Glass, transparency, contrast, and motion.
 
@@ -70,19 +70,23 @@ flowchart LR
 
 ### Frontend
 
-One window of up to 224 × 528 pt, built with `egui`. It shows exactly one of the three screens below, chosen by the connection state. All controls carry accessibility labels.
+One window of up to 244 × 548 pt, built with `egui`. It shows exactly one of the three screens below, chosen by the connection state. All controls carry accessibility labels.
 
 #### Menu Bar
 
-The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it. The icon is highlighted while the window is visible. The application draws the highlight, because the one of the system button only appears for menus since macOS 27. A right click opens a menu with one item, which quits.
+The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it. A right click opens a menu with one item, which quits.
 
-The window stays above the windows of other applications until the next click on the icon, so the remote remains at hand while something plays. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
+The icon has the same highlight as the ones of macOS while the window is visible, because macOS draws it. Up to macOS 26, that is a property of the button. Since macOS 27, it belongs to a session that starts with a click on the icon and that the application ends [[9]](#citations). During a session, macOS reports further clicks on the icon only as clicks on another application. The remote opens without a click when the application starts, so the application draws a substitute then.
+
+The window stays above the windows of other applications, also while the user turns to them with the keyboard. A click on the icon, on another application, or between the pieces of glass fades it out within 0.2 seconds. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
 
 #### Glass
 
 The window is transparent and as small as its content, which floats over the desktop on separate pieces of glass, like the controls in the Control Center. The text also has the font, sizes, and weights of the Control Center: 12 pt titles in San Francisco Semibold, and 11 pt details in San Francisco Regular. The application reads the font from the system, because its license doesn't allow to distribute it.
 
 macOS draws the glass. The interface reports the position, corner radius, and opacity of each piece after every frame, and the application moves an `NSGlassEffectView` there [[8]](#citations). These views are in a second window right behind the one that `egui` draws on. It never takes the keyboard focus, because macOS 27 draws clearer glass in the window that has it, and symbols are hard to read on that. It also leaves room for the shadows around the glass, and lets clicks through. These views follow the Liquid Glass setting of the system and its setting to reduce transparency. A faint shade under each piece keeps the glass darker than the symbols on it, even over a white window. Before macOS 26, an `NSVisualEffectView` blurs the desktop instead.
+
+Glass reacts to a press like the interactive glass of macOS, which "subtly bounces when clicked" [[10]](#citations): it grows by 6 pt with its content while it is held, and a spring carries it there and back. Controls that share a piece of glass grow together, and only an area around the symbol of the used one lights up. The transparent margin of 10 pt around the content leaves room for that.
 
 The interface draws the text, the symbols, the highlights, and the light on the edges of the glass, which macOS only draws in the window with the keyboard focus. The symbols are light in light and dark windows, like in the Control Center. The interface outlines every control if the system increases the contrast, and skips animations if the system reduces motion. macOS announces these two changes only to unsafe code, so the application checks them once a second while the window is visible.
 
@@ -182,7 +186,7 @@ The manual Mac App Store workflow signs the universal app with Apple Distributio
 
 - **Media Remote Protocol over AirPlay 2**: adds now-playing metadata, but needs an RTSP control channel, a protobuf data channel, and a second pairing for the same buttons.
 - **Bundling `pyatv`**: complete and proven, but ships a Python runtime inside a Rust application. It is used as the reference and the interoperability peer instead.
-- **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests. Only the menu bar and the glass use AppKit, and only the call that attaches the window with the glass needs `unsafe`.
+- **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests. Only the menu bar and the glass use AppKit, where `unsafe` is limited to the sessions of the icon, the type of a click, and the call that attaches the window with the glass.
 - **Now Playing in Control Center**: `MPRemoteCommandCenter` carries playback commands to an application that plays something [[6]](#citations), but no arrows, selection, or text.
 - **`srp` crate**: version 0.6.0 computes the client proof as `H(A | B | K)` [[3]](#citations), which HAP rejects because it omits the group, user name, and salt.
 - **Keychain**: development builds have an ad-hoc signature that changes every time, so macOS would ask for the login password after each of them.
@@ -208,7 +212,7 @@ The manual Mac App Store workflow signs the universal app with Apple Distributio
 | Integration | Library and controller against an in-process fake Apple TV: pairing, wrong code, commands, dropped connection | R2–R8 |
 | Integration | Time from command to receipt over loopback | R9 |
 | Interoperability, manual | Application against the `pyatv` fake device, found over mDNS | R1–R8 |
-| Smoke | On Apple silicon runners with macOS 26 and 27, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and stays when the focus changes; Intel is built, not run | R1, R11, R12 |
+| Smoke | On Apple silicon runners with macOS 26 and 27, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and the desktop, and stays when the focus changes; Intel is built, not run | R1, R11, R12 |
 | Release | The signed bundle passes the assessment of macOS and the smoke test before it is published | R11, R13 |
 | Review | Only discovery and the session open sockets | R10 |
 
@@ -300,3 +304,5 @@ Every message has an identifier `_i`, a type `_t` (1 event, 2 request, 3 respons
 6. [Apple developer documentation: `MPRemoteCommandCenter`](https://developer.apple.com/documentation/mediaplayer/mpremotecommandcenter)
 7. [Apple developer documentation: Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 8. [Apple developer documentation: `NSGlassEffectView`](https://developer.apple.com/documentation/appkit/nsglasseffectview)
+9. [Apple developer documentation: `expandedInterfaceDelegate`](https://developer.apple.com/documentation/appkit/nsstatusitem/expandedinterfacedelegate)
+10. [WWDC26: Modernize your AppKit app](https://developer.apple.com/videos/play/wwdc2026/289/)

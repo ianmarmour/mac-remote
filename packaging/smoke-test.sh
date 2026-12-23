@@ -1,6 +1,6 @@
 #!/bin/bash
 # Uses the packaged application like a user: it must find an advertised Apple TV, show and hide the
-# window from the menu bar, and keep the remote open when another application comes to the front.
+# window with clicks, and keep the remote open when another application comes to the front.
 set -euo pipefail
 cd "$(dirname "$0")/../target/bundle"
 
@@ -52,7 +52,12 @@ click_icon() {
     sed -nE 's/.*icon=\[\[([0-9.-]+) ([0-9.-]+)\] - \[([0-9.-]+) ([0-9.-]+)\]\].*/\1 \2 \3 \4/p' "$log" |
       tail -1
   )
-  osascript -l JavaScript - "$left" "$top" "$right" "$bottom" <<'SCRIPT'
+  click "$left" "$top" "$right" "$bottom"
+}
+
+# Clicks the center of the area with the given left, top, right, and bottom edges.
+click() {
+  osascript -l JavaScript - "$@" <<'SCRIPT'
 ObjC.import("CoreGraphics");
 function run(edges) {
   const [left, top, right, bottom] = edges.map(Number);
@@ -104,4 +109,12 @@ leave
 expect "window changed" Shown
 screencapture -x remote.png
 click_icon
+expect "window changed" Hidden
+
+echo "A click on the desktop hides the remote."
+sleep 1
+click_icon
+expect "window changed" Shown
+sleep 1
+click 0 300 200 500
 expect "window changed" Hidden

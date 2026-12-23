@@ -13,7 +13,7 @@ It needs macOS 13 or later, and an Apple TV HD or Apple TV 4K.
 
 ## Usage
 
-Click the icon in the menu bar to show or hide the remote. The first time, select an Apple TV and enter the code it shows. After that, the remote connects by itself. It stays above other windows until you click the icon again.
+Click the icon in the menu bar to show or hide the remote. The first time, select an Apple TV and enter the code it shows. After that, the remote connects by itself. It stays above other windows until you click the icon again or anything else outside the remote.
 
 | Action | Pointer | Keyboard |
 | --- | --- | --- |

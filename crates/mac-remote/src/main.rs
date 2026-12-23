@@ -31,7 +31,7 @@ use eframe::{
     egui::{Ui, ViewportBuilder},
 };
 #[cfg(target_os = "macos")]
-use mac_remote::controller::{AtLogin, Command};
+use mac_remote::controller::Command;
 use mac_remote::{
     controller::Controller,
     interface::{Interface, WINDOW_SIZE},
@@ -39,6 +39,8 @@ use mac_remote::{
 };
 #[cfg(target_os = "macos")]
 use menu_bar::MenuBar;
+#[cfg(target_os = "macos")]
+use objc2_foundation::MainThreadMarker;
 use tracing::{error, info, level_filters::LevelFilter};
 use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -105,8 +107,10 @@ impl MacRemote {
             ctx.request_repaint();
         });
         #[cfg(target_os = "macos")]
-        if login::is_enabled() {
-            controller.send(Command::SetAtLogin(AtLogin::Open));
+        if !controller.snapshot().login_decided && !login::is_opening() {
+            // Comes first, because macOS asks the user about the search as well.
+            login::ask(MainThreadMarker::new().ok_or("the application needs the main thread")?);
+            controller.send(Command::DecideLogin);
         }
         Ok(Self {
             interface: Interface::new(&context.egui_ctx),
@@ -134,10 +138,6 @@ impl App for MacRemote {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         let snapshot = self.controller.snapshot();
         for command in self.interface.show(ui, &snapshot) {
-            #[cfg(target_os = "macos")]
-            if let Command::SetAtLogin(choice) = command {
-                self.menu_bar.set_login(choice);
-            }
             self.controller.send(command);
         }
         #[cfg(target_os = "macos")]

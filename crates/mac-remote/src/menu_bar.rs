@@ -7,7 +7,7 @@ use std::{
 
 use eframe::egui::{Context, Rect, ViewportBuilder, ViewportCommand, pos2, vec2};
 use mac_remote::{
-    controller::{AtLogin, Command, Controller},
+    controller::{Command, Controller},
     interface::Interface,
     panel::{self, Click, Visibility},
 };
@@ -113,15 +113,9 @@ impl MenuBar {
             }
             self.visibility = follow(self.visibility, click);
         }
-        for choice in self.icon.login_choices() {
-            self.set_login(choice);
-            controller.send(Command::SetAtLogin(choice));
-        }
         self.icon.show(self.visibility);
         if self.visibility == Visibility::Shown && !self.is_open {
             self.is_open = true;
-            // The user may have changed it in the system settings.
-            self.icon.show_login(login::is_enabled());
             controller.send(Command::Resume);
             NSApplication::sharedApplication(self.main_thread).unhide(None);
             ctx.send_viewport_cmd(ViewportCommand::Visible(true));
@@ -140,12 +134,6 @@ impl MenuBar {
             // Returns the keyboard to the application that had it before.
             NSApplication::sharedApplication(self.main_thread).hide(None);
         }
-    }
-
-    /// Lets macOS open the application at login, or not.
-    pub fn set_login(&self, choice: AtLogin) {
-        login::set(choice);
-        self.icon.show_login(login::is_enabled());
     }
 
     /// Lets the interface follow the settings of the system.

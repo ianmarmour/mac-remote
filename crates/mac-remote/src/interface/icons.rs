@@ -38,10 +38,6 @@ pub enum Icon {
     Speaker,
     /// An open circle with a line.
     Power,
-    /// A check mark.
-    Check,
-    /// Two crossed lines.
-    Cross,
 }
 
 impl Icon {
@@ -116,11 +112,6 @@ impl Icon {
                 let opening = POWER_OPENING / 2.0;
                 line(arc(center, size * 0.42, opening - 0.25, 0.75 - opening));
                 line(vec![at(0.0, -0.5), at(0.0, -0.05)]);
-            }
-            Self::Check => line(vec![at(-0.45, 0.05), at(-0.12, 0.38), at(0.45, -0.38)]),
-            Self::Cross => {
-                line(vec![at(-0.35, -0.35), at(0.35, 0.35)]);
-                line(vec![at(-0.35, 0.35), at(0.35, -0.35)]);
             }
         }
     }

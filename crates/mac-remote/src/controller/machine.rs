@@ -261,15 +261,20 @@ impl<F: Fn(Snapshot)> Machine<F> {
         }
     }
 
+    /// Shows the current state to the interface if it changed.
+    pub fn publish(&mut self) {
+        let snapshot = self.snapshot();
+        if snapshot != self.published {
+            self.published = snapshot.clone();
+            (self.publish)(snapshot);
+        }
+    }
+
     /// Reacts to inputs until one of them says to stop.
     pub fn run(mut self, receiver: &Receiver<Input>) {
         let mut queue = VecDeque::new();
         loop {
-            let snapshot = self.snapshot();
-            if snapshot != self.published {
-                self.published = snapshot.clone();
-                (self.publish)(snapshot);
-            }
+            self.publish();
             if queue.is_empty() {
                 match self.wait(receiver) {
                     Ok(input) => queue.push_back(input),
@@ -346,7 +351,7 @@ impl<F: Fn(Snapshot)> Machine<F> {
             Command::Leave => self.leave(),
             Command::Suspend => self.suspend(),
             Command::Resume => self.resume(),
-            Command::SetAtLogin(_) => self.end_offer(),
+            Command::DecideLogin => self.decide_login(),
             Command::Button(button, state) => {
                 self.exchange(|session| session.button(button, state));
             }
@@ -618,11 +623,9 @@ impl<F: Fn(Snapshot)> Machine<F> {
     }
 
     /// Remembers that the user decided whether the application opens at login. macOS knows the answer.
-    fn end_offer(&mut self) {
-        if !self.settings.login_decided {
-            self.settings.login_decided = true;
-            self.save();
-        }
+    fn decide_login(&mut self) {
+        self.settings.login_decided = true;
+        self.save();
     }
 
     /// Stores the settings.
@@ -674,11 +677,8 @@ impl<F: Fn(Snapshot)> Machine<F> {
                 text: target.text.clone(),
             }),
         };
-        // The offer can wait until the user knows that the application works.
-        let is_connected =
-            matches!(&stage, Stage::Controlling(remote) if remote.link == Link::Connected);
         Snapshot {
-            offers_login: is_connected && !self.settings.login_decided,
+            login_decided: self.settings.login_decided,
             devices: self
                 .devices
                 .values()

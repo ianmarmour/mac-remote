@@ -17,7 +17,9 @@ cargo build --locked --release --package mac-remote --target={aarch64,x86_64}-ap
 lipo -create -output "$contents/MacOS/mac-remote" \
   target/{aarch64,x86_64}-apple-darwin/release/mac-remote
 
-for size in 16 32 128 256 512; do
+# macOS puts icons that it considers irregular on a gray tile, which happens to this one in smaller
+# sizes. It derives them from the larger ones instead.
+for size in 128 256 512; do
   sips --resampleHeightWidth $size $size packaging/icon.png \
     --out "$iconset/icon_${size}x$size.png" >/dev/null
   sips --resampleHeightWidth $((size * 2)) $((size * 2)) packaging/icon.png \

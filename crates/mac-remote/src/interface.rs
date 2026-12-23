@@ -11,9 +11,12 @@ mod spring;
 mod theme;
 mod widgets;
 
-use eframe::egui::{Align, CentralPanel, Context, Frame, Layout, Margin, RichText, Ui};
+use eframe::egui::{Align, CentralPanel, Context, Frame, Id, Layout, Margin, RichText, Ui};
 
-use crate::controller::{Command, Snapshot, Stage};
+use crate::{
+    controller::{Command, Snapshot, Stage},
+    panel::Visibility,
+};
 use glass::Panes;
 use keys::{KeyMode, RemoteKeys};
 use pairing::PairingPrompt;
@@ -66,6 +69,27 @@ impl Interface {
     /// Returns the height of a window that fits the last frame.
     pub fn height(&self) -> f32 {
         self.height
+    }
+
+    /// Returns how opaque the window is, from 0 to 1. It fades when it should no longer be visible.
+    pub fn opacity(&self, ctx: &Context, visibility: Visibility) -> f32 {
+        let (is_shown, time) = match visibility {
+            Visibility::Shown => (true, 0.0),
+            Visibility::Hidden => (false, theme::animation_time(ctx)),
+        };
+        ctx.animate_bool_with_time(Id::unique("window"), is_shown, time)
+    }
+
+    /// Returns whether the user just clicked next to the glass of the last frame.
+    pub fn is_missed(&self, ctx: &Context, panes: &[Pane]) -> bool {
+        let click = ctx.input(|input| {
+            let pointer = &input.pointer;
+            pointer.any_pressed().then(|| pointer.interact_pos())
+        });
+        // Round controls also react to a click between their edge and the square around them.
+        click.flatten().is_some_and(|position| {
+            !ctx.egui_is_using_pointer() && !panes.iter().any(|pane| pane.contains(position))
+        })
     }
 
     /// Draws the window, and returns what the user asks for.
@@ -126,7 +150,7 @@ fn show_notice(ui: &mut Ui, snapshot: &Snapshot) {
 #[cfg(test)]
 mod tests {
     use companion::{Button, ButtonState, PowerState, TextFocus, TouchPhase, TouchPoint};
-    use eframe::egui::{Event, Key, Modifiers, Pos2, Rangef, Rect, vec2};
+    use eframe::egui::{Event, Key, Modifiers, Pos2, Rangef, Rect, pos2, vec2};
     use egui_kittest::{Harness, kittest::Queryable};
 
     use super::*;
@@ -149,6 +173,8 @@ mod tests {
         commands: Vec<Command>,
         /// The glass under the last frame.
         panes: Vec<Pane>,
+        /// How often the user clicked next to the glass.
+        misses: usize,
     }
 
     impl eframe::App for TestApp {
@@ -156,6 +182,7 @@ mod tests {
             self.commands
                 .extend(self.interface.show(ui, &self.snapshot));
             self.panes = self.interface.panes(ui.ctx());
+            self.misses += usize::from(self.interface.is_missed(ui.ctx(), &self.panes));
         }
     }
 
@@ -177,6 +204,7 @@ mod tests {
                         },
                         commands: Vec::new(),
                         panes: Vec::new(),
+                        misses: 0,
                     }),
             );
             window.settle();
@@ -461,6 +489,60 @@ mod tests {
                 window.0.run_steps(LONG_HOLD_FRAMES);
                 assert_eq!(window.width_at(position), width, "{motion:?} {label}");
             }
+        }
+    }
+
+    #[test]
+    fn clicks_next_to_the_glass_miss_it() {
+        let mut window = Window::remote(|_| {});
+        let header = window.center("Sleep");
+        let clickpad = window.center("Up");
+        let between = |window: &Window| {
+            let edge = |point: Pos2, side: fn(&Rect) -> f32| {
+                let pane = window.panes().iter().find(|pane| pane.contains(point));
+                side(&pane.expect("there is no glass").rect)
+            };
+            let top = edge(header, Rect::bottom);
+            pos2(header.x, (top + edge(clickpad, Rect::top)) / 2.0)
+        };
+        let corner = pos2(1.0, 1.0);
+        for (position, misses) in [
+            (header, 0),
+            (clickpad, 0),
+            (window.center("Volume Up"), 0),
+            (between(&window), 1),
+            (corner, 1),
+        ] {
+            window.0.state_mut().misses = 0;
+            window.0.drag_at(position);
+            window.settle();
+            window.0.drop_at(position);
+            window.settle();
+            assert_eq!(window.0.state().misses, misses, "{position:?}");
+        }
+    }
+
+    #[test]
+    fn the_window_fades_out_but_appears_at_once() {
+        for (motion, fades) in [(Motion::Full, true), (Motion::Reduced, false)] {
+            let mut window = Window::remote(|_| {});
+            window.follow(Appearance {
+                motion,
+                ..Appearance::default()
+            });
+            let opacity = |window: &mut Window, visibility| {
+                window.0.step();
+                let state = window.0.state();
+                state.interface.opacity(&window.0.ctx, visibility)
+            };
+            assert_eq!(opacity(&mut window, Visibility::Shown), 1.0);
+            let first = opacity(&mut window, Visibility::Hidden);
+            assert_eq!(first > 0.0, fades, "{motion:?}");
+            for _ in 0..SETTLE_FRAMES {
+                opacity(&mut window, Visibility::Hidden);
+            }
+            assert_eq!(opacity(&mut window, Visibility::Hidden), 0.0);
+            assert_eq!(opacity(&mut window, Visibility::Shown), 1.0);
         }
     }
 

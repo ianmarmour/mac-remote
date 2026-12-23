@@ -103,6 +103,11 @@ impl GlassLayer {
         }
     }
 
+    /// Changes how opaque all glass is, from 0 to 1.
+    pub fn set_opacity(&self, opacity: f32) {
+        self.backdrop.setAlphaValue(opacity.into());
+    }
+
     /// Shows the glass of the latest frame instead of the one before, in a window of the given
     /// height.
     pub fn update(&mut self, panes: Vec<Pane>, height: f32) {

@@ -1830,6 +1830,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "mac-remote"
 version = "0.1.0"
 dependencies = [
+ "block2 0.6.2",
  "companion",
  "eframe",
  "egui_kittest",

@@ -4,6 +4,10 @@
 mod glass;
 #[cfg(target_os = "macos")]
 mod menu_bar;
+#[cfg(target_os = "macos")]
+mod session;
+#[cfg(target_os = "macos")]
+mod status_icon;
 
 use std::{
     env,
@@ -107,7 +111,7 @@ impl MacRemote {
 impl App for MacRemote {
     #[cfg(target_os = "macos")]
     fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
-        self.menu_bar.update(ctx, &self.controller);
+        self.menu_bar.update(ctx, &self.interface, &self.controller);
         self.menu_bar.apply_settings(ctx, &mut self.interface);
     }
 

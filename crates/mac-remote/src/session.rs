@@ -8,9 +8,8 @@
     reason = "the bindings to AppKit don't include these calls yet"
 )]
 
-use std::{cell::Cell, sync::mpsc::Sender, time::Instant};
+use std::{cell::Cell, time::Instant};
 
-use eframe::egui::Context;
 use mac_remote::panel::Click;
 use objc2::{
     DefinedClass, MainThreadOnly, define_class, extern_protocol, msg_send, rc::Retained,
@@ -18,6 +17,9 @@ use objc2::{
 };
 use objc2_app_kit::NSStatusItem;
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol};
+use tracing::debug;
+
+use crate::click::{self, Reporter};
 
 extern_protocol!(
     /// Learns when macOS starts and ends a session.
@@ -35,10 +37,8 @@ extern_protocol!(
 
 /// What reacts to a session.
 struct Reaction {
-    /// Receives a click for each start and end.
-    clicks: Sender<Click>,
-    /// Draws a new frame, which handles the click.
-    ctx: Context,
+    /// Receives the clicks on the icon.
+    reporter: Reporter,
     /// When the latest session started, if it didn't end.
     start: Cell<Option<Instant>>,
 }
@@ -57,27 +57,24 @@ define_class!(
     unsafe impl SessionDelegate for Observer {
         #[unsafe(method(statusItem:didBeginExpandedInterfaceSession:))]
         fn began(&self, _item: &NSStatusItem, _session: &AnyObject) {
+            debug!("session began");
             self.ivars().start.set(Some(Instant::now()));
-            self.report(Click::Icon);
+            self.ivars().reporter.report(Click::Icon);
         }
 
         #[unsafe(method(statusItemDidEndExpandedInterfaceSession:animated:))]
-        fn ended(&self, _item: &NSStatusItem, _animated: bool) {
+        fn ended(&self, item: &NSStatusItem, _animated: bool) {
+            debug!("session ended");
             self.ivars().start.set(None);
-            self.report(Click::Elsewhere);
+            // The window stays open if macOS ends the session for any other reason than a click on
+            // the icon.
+            let button = item.button(MainThreadMarker::from(self));
+            if button.is_some_and(|button| click::is_at_pointer(&button)) {
+                self.ivars().reporter.report(Click::Elsewhere);
+            }
         }
     }
 );
-
-impl Observer {
-    /// Reports a click to the window.
-    fn report(&self, click: Click) {
-        let Reaction { clicks, ctx, .. } = self.ivars();
-        // Fails only while the application quits.
-        let _ = clicks.send(click);
-        ctx.request_repaint();
-    }
-}
 
 /// The sessions of an icon.
 #[derive(Clone)]
@@ -90,19 +87,17 @@ pub struct Sessions {
 
 impl Sessions {
     /// Asks macOS for sessions, which it only has since version 27. Each one starts with a click on
-    /// the icon, and counts as a click elsewhere when it ends.
+    /// the icon.
     pub fn new(
         item: Retained<NSStatusItem>,
-        clicks: Sender<Click>,
-        ctx: Context,
+        reporter: Reporter,
         main_thread: MainThreadMarker,
     ) -> Option<Self> {
         if !item.respondsToSelector(sel!(setExpandedInterfaceDelegate:)) {
             return None;
         }
         let observer = Observer::alloc(main_thread).set_ivars(Reaction {
-            clicks,
-            ctx,
+            reporter,
             start: Cell::new(None),
         });
         // SAFETY: `init` of `NSObject` has this signature.

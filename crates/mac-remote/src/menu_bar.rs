@@ -13,7 +13,7 @@ use objc2_app_kit::{NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavio
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
 use tracing::{debug, info};
 
-use crate::{APP_NAME, glass::GlassLayer, status_icon::StatusIcon};
+use crate::{APP_NAME, click::Report, glass::GlassLayer, status_icon::StatusIcon};
 
 /// How often to look for changes to the system settings while the window is visible.
 const SETTINGS_INTERVAL: Duration = Duration::from_secs(1);
@@ -58,6 +58,8 @@ impl MenuBar {
             .find(|window| window.title().to_string() == APP_NAME)
             .ok_or("there is no window")?;
         window.setMovable(false);
+        // macOS may pass clicks on transparent parts of the window to the one behind it otherwise.
+        window.setIgnoresMouseEvents(false);
         // The window opens where the user is, even next to a full-screen application.
         window.setCollectionBehavior(
             NSWindowCollectionBehavior::MoveToActiveSpace
@@ -94,7 +96,12 @@ impl MenuBar {
     /// on the screen.
     pub fn update(&mut self, ctx: &Context, interface: &Interface, controller: &Controller) {
         self.follow_icon(ctx);
-        for click in self.icon.clicks() {
+        for Report { click, position } in self.icon.clicks() {
+            // A click on the remote never hides it, whatever macOS takes it for.
+            if self.glass.contains(position) {
+                debug!(?click, "ignored a click on the glass");
+                continue;
+            }
             self.visibility = follow(self.visibility, click);
         }
         self.icon.show(self.visibility);

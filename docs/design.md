@@ -76,9 +76,9 @@ One window of up to 244 × 548 pt, built with `egui`. It shows exactly one of th
 
 The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it. A right click opens a menu with one item, which quits.
 
-The icon has the same highlight as the ones of macOS while the window is visible, because macOS draws it. Up to macOS 26, that is a property of the button. Since macOS 27, it belongs to a session that starts with a click on the icon and that the application ends [[9]](#citations). During a session, macOS reports further clicks on the icon only as clicks on another application. The remote opens without a click when the application starts, so the application draws a substitute then.
+The icon has the same highlight as the ones of macOS while the window is visible, because macOS draws it. Up to macOS 26, that is a property of the button. Since macOS 27, it belongs to a session that starts with a click on the icon and that the application ends [[9]](#citations). During a session, macOS reports further clicks on the icon only as clicks on another application. It can also end a session on its own, which doesn't hide the remote. The remote opens without a click when the application starts, so the application draws a substitute then.
 
-The window stays above the windows of other applications, also while the user turns to them with the keyboard. A click on the icon, on another application, or between the pieces of glass fades it out within 0.2 seconds. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
+The window stays above the windows of other applications, also while the user turns to them with the keyboard. A click on the icon, on another application, or between the pieces of glass fades it out within 0.3 seconds. A click on the glass never does, whatever macOS reports it as. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
 
 #### Glass
 

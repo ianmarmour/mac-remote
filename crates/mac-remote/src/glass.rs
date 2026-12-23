@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::Id;
+use eframe::egui::{Id, pos2};
 use mac_remote::interface::{Appearance, Contrast, Glass, Motion, Pane, WINDOW_SIZE};
 use objc2::{MainThreadOnly, rc::Retained, runtime::AnyClass};
 use objc2_app_kit::{
@@ -101,6 +101,17 @@ impl GlassLayer {
                 Motion::Full
             },
         }
+    }
+
+    /// Returns whether a point on the screen is on the glass.
+    pub fn contains(&self, point: NSPoint) -> bool {
+        let frame = self.window.frame();
+        // AppKit measures upwards from the bottom of the window.
+        let point = pos2(
+            (point.x - frame.origin.x) as f32,
+            (frame.origin.y + frame.size.height - point.y) as f32,
+        );
+        self.views.values().any(|(pane, _)| pane.contains(point))
     }
 
     /// Changes how opaque all glass is, from 0 to 1.

@@ -6,8 +6,11 @@ cd "$(dirname "$0")/../target/bundle"
 
 name="Smoke Test"
 patience=30
-# The code of the Escape key.
+# The codes of keys.
+enter=36
+tab=48
 escape=53
+down=125
 home=$(mktemp -d)
 log="$home/Library/Logs/Mac Remote.log"
 settings="$home/Library/Application Support/Mac Remote"
@@ -24,6 +27,21 @@ expect() {
     fi
     sleep 0.2
   done
+}
+
+# Checks that the application $1 is still the active one.
+expect_front() {
+  local front
+  front=$(osascript -l JavaScript <<'SCRIPT'
+ObjC.import("AppKit");
+$.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js;
+SCRIPT
+  )
+  if [[ $front != "$1" ]]; then
+    echo "$front is active instead of $1"
+    screencapture -x failure.png
+    exit 1
+  fi
 }
 
 # Opens the application for the first time, and answers its question with the button $1.
@@ -201,14 +219,38 @@ expect "login item" "login item added"
 quit
 sleep 1
 
-echo "The icon toggles the window."
+echo "The test can tell which application is active."
+osascript >/dev/null <<'SCRIPT'
+tell application "Finder"
+  make new Finder window
+  set bounds of front window to {40, 60, 640, 460}
+end tell
+SCRIPT
 launch
-screencapture -x setup.png
-for visibility in Hidden Shown Hidden; do
+expect_front Finder
+osascript -e 'tell application "System Events" to set frontmost of process "Mac Remote" to true'
+sleep 1
+expect_front "Mac Remote"
+leave
+expect_front Finder
+
+echo "The icon toggles the window."
+for visibility in Hidden Shown; do
   click_icon
   expect "window changed" $visibility
   sleep 1
 done
+
+echo "The remote takes the keys, but the other application stays active."
+expect_front Finder
+expect "focus changed" "has_keys=true is_active=false"
+press_key "$tab"
+press_key "$enter"
+expect "pairing device" "$name"
+expect_front Finder
+click_icon
+expect "window changed" Hidden
+expect "focus changed" "has_keys=false is_active=false"
 quit
 
 echo "The remote of a paired Apple TV stays when another application comes to the front."
@@ -234,7 +276,6 @@ for visibility in Hidden Shown; do
 done
 leave
 expect "window changed" Shown
-screencapture -x remote.png
 click_icon
 expect "window changed" Hidden
 
@@ -243,10 +284,12 @@ sleep 1
 click_icon
 expect "window changed" Shown
 sleep 1
-click_window -60 100
 click_window -45 388
+click_window -60 100
 sleep 1
 expect "window changed" Shown
+expect_front Finder
+screencapture -x remote.png
 
 echo "A click between the pieces of glass hides the remote."
 click_window 0 55
@@ -269,6 +312,16 @@ if [[ $(grep "appearance changed" "$log" | tail -1) == *"motion: Reduced"* ]]; t
 else
   grep -E "^1.00 0\..* gone$" opacity.txt
 fi
+
+echo "A click at the top of the remote shows the list, and the other application stays active."
+click_icon
+expect "window changed" Shown
+sleep 1
+click_window 0 30
+sleep 1
+expect "window changed" Shown
+expect_front Finder
+screencapture -x setup.png
 quit
 
 echo "At login, the application only shows its icon."
@@ -289,5 +342,28 @@ press_key "$escape"
 sleep 1
 if (($(grep -c "window changed" "$log") != changes)); then
   echo "a right click on the icon also shows the remote"
+  exit 1
+fi
+
+echo "The menu quits the application, which doesn't crash."
+open_menu
+sleep 1
+press_key "$down"
+press_key "$enter"
+trap 'cat "$log"; kill $advertisement' EXIT
+SECONDS=0
+while pgrep -f "$PWD/Mac Remote.app" >/dev/null; do
+  if ((SECONDS > patience)); then
+    echo "the application still runs"
+    screencapture -x failure.png
+    exit 1
+  fi
+  sleep 0.2
+done
+# macOS needs a moment to write a report.
+sleep 5
+if compgen -G "$HOME/Library/Logs/DiagnosticReports/mac-remote*" >/dev/null; then
+  echo "the application crashed"
+  cat "$HOME"/Library/Logs/DiagnosticReports/mac-remote* | head -100
   exit 1
 fi

@@ -1,6 +1,8 @@
 //! Controls the Apple TVs on the local network from the menu bar of a Mac.
 
 #[cfg(target_os = "macos")]
+mod glass;
+#[cfg(target_os = "macos")]
 mod menu_bar;
 
 use std::{
@@ -15,7 +17,7 @@ use std::{
 
 use companion::Discovery;
 #[cfg(target_os = "macos")]
-use eframe::egui::Context;
+use eframe::egui::{Color32, Context, Visuals};
 use eframe::{
     App, CreationContext, Frame, NativeOptions,
     egui::{Ui, ViewportBuilder},
@@ -106,6 +108,12 @@ impl App for MacRemote {
     #[cfg(target_os = "macos")]
     fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
         self.menu_bar.update(ctx, &self.controller);
+        self.menu_bar.apply_settings(ctx, &mut self.interface);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn clear_color(&self, _visuals: &Visuals) -> [f32; 4] {
+        Color32::TRANSPARENT.to_normalized_gamma_f32()
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
@@ -113,6 +121,8 @@ impl App for MacRemote {
         for command in self.interface.show(ui, &snapshot) {
             self.controller.send(command);
         }
+        #[cfg(target_os = "macos")]
+        self.menu_bar.show_glass(ui.ctx(), &self.interface);
     }
 }
 

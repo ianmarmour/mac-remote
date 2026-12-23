@@ -3,11 +3,19 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, Color32, CornerRadius, FontId, Galley, Rect, Response, Role, Sense, Stroke, StrokeKind,
-    Ui, WidgetInfo, pos2, text::LayoutJob, vec2,
+    Align2, Color32, CornerRadius, Galley, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo,
+    epaint::text::VariationCoords,
+    pos2,
+    text::{LayoutJob, TextFormat},
+    vec2,
 };
 
-use super::{icons::Icon, theme};
+use super::{
+    glass::{self, Pane},
+    icons::Icon,
+    theme::{self, Contrast, Palette},
+};
 
 /// The height of a row.
 const ROW_HEIGHT: f32 = 52.0;
@@ -19,6 +27,8 @@ const ROW_LINE_GAP: f32 = 2.0;
 const ROW_ICON_SIZE: f32 = 12.0;
 /// The width of the outline around the control that has keyboard focus.
 const FOCUS_WIDTH: f32 = 2.0;
+/// The weight of titles, for fonts that have more than one.
+const TITLE_WEIGHT: f32 = 600.0;
 
 /// Follows the pointer from the moment it goes down on a control until it goes up. Controls that
 /// only sense clicks lose it after a short time or distance.
@@ -33,14 +43,15 @@ pub enum Hold {
     Released,
 }
 
-/// Returns the color of a control.
-pub fn fill(response: &Response, hold: Hold) -> Color32 {
+/// Returns the color that shows whether a control on its own glass is used.
+pub fn highlight(ui: &Ui, response: &Response, hold: Hold) -> Color32 {
+    let palette = Palette::of(ui);
     if hold == Hold::Held || response.is_pointer_button_down_on() {
-        theme::SURFACE_PRESSED
+        palette.pressed
     } else if response.hovered() {
-        theme::SURFACE_HOVERED
+        palette.fill
     } else {
-        theme::SURFACE
+        Color32::TRANSPARENT
     }
 }
 
@@ -53,6 +64,16 @@ pub fn outline(response: &Response) -> Stroke {
     }
 }
 
+/// Returns the outline of a control that shares its glass with others.
+pub fn inner_outline(ui: &Ui, response: &Response) -> Stroke {
+    let contrast = theme::appearance(ui.ctx()).contrast;
+    if contrast == Contrast::Increased && !response.has_focus() {
+        Stroke::new(1.0, Palette::of(ui).edge)
+    } else {
+        outline(response)
+    }
+}
+
 /// Tells assistive technology what a button does.
 pub fn describe(ui: &Ui, response: &Response, label: &str) {
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
@@ -61,22 +82,23 @@ pub fn describe(ui: &Ui, response: &Response, label: &str) {
 /// Adds a round button with a symbol, which can be held.
 pub fn round_button(ui: &mut Ui, icon: Icon, label: &str, diameter: f32, hold: Hold) -> Response {
     /// The size of the symbol, relative to the button.
-    const ICON_SCALE: f32 = 0.34;
+    const ICON_SCALE: f32 = 0.38;
 
     let (rect, response) = ui.allocate_exact_size(vec2(diameter, diameter), HOLDABLE);
-    let painter = ui.painter();
-    painter.circle(
-        rect.center(),
-        diameter / 2.0,
-        fill(&response, hold),
-        outline(&response),
+    let radius = diameter / 2.0;
+    glass::lay(
+        ui,
+        Pane {
+            id: Id::unique(label),
+            rect,
+            radius,
+            opacity: 1.0,
+        },
     );
-    icon.paint(
-        painter,
-        rect.center(),
-        diameter * ICON_SCALE,
-        theme::PRIMARY,
-    );
+    let fill = highlight(ui, &response, hold);
+    ui.painter()
+        .circle(rect.center(), radius, fill, outline(&response));
+    icon.paint(ui, rect.center(), diameter * ICON_SCALE);
     describe(ui, &response, label);
     response
 }
@@ -85,41 +107,72 @@ pub fn round_button(ui: &mut Ui, icon: Icon, label: &str, diameter: f32, hold: H
 pub fn row(ui: &mut Ui, title: &str, detail: &str, icon: Option<Icon>) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+    let palette = Palette::of(ui);
+    let fill = if response.is_pointer_button_down_on() {
+        palette.pressed
+    } else if response.hovered() {
+        palette.hovered
+    } else {
+        palette.fill
+    };
     ui.painter().rect(
         rect,
         CornerRadius::same(theme::CORNER_RADIUS),
-        fill(&response, Hold::Released),
-        outline(&response),
+        fill,
+        inner_outline(ui, &response),
         StrokeKind::Inside,
     );
     let mut content = rect.shrink2(vec2(ROW_PADDING, 0.0));
     if let Some(icon) = icon {
         let center = pos2(content.right() - ROW_ICON_SIZE / 2.0, content.center().y);
-        icon.paint(ui.painter(), center, ROW_ICON_SIZE, theme::SECONDARY);
+        icon.paint(ui, center, ROW_ICON_SIZE);
         content.max.x -= ROW_ICON_SIZE + ROW_PADDING;
     }
-    lines(ui, content, title, detail);
+    let title_text = self::title(ui, title, content.width());
+    let detail = detail_line(ui, detail, content.width());
+    lines(ui, content, Align2::LEFT_CENTER, &[title_text, detail]);
     describe(ui, &response, title);
     response
 }
 
-/// Draws a title and a second line, centered vertically and cut off at the right.
-pub fn lines(ui: &Ui, rect: Rect, title: &str, detail: &str) {
-    let title = truncated(ui, title, theme::font(theme::BODY_SIZE), rect.width());
-    let detail = truncated(ui, detail, theme::font(theme::SMALL_SIZE), rect.width());
-    let height = title.size().y + ROW_LINE_GAP + detail.size().y;
-    let mut position = Align2::LEFT_CENTER
-        .align_size_within_rect(vec2(rect.width(), height), rect)
-        .min;
-    let title_height = title.size().y;
-    ui.painter().galley(position, title, theme::PRIMARY);
-    position.y += title_height + ROW_LINE_GAP;
-    ui.painter().galley(position, detail, theme::SECONDARY);
+/// Lays out a title on one line.
+pub fn title(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
+    let format = TextFormat {
+        coords: VariationCoords::new([("wght", TITLE_WEIGHT)]),
+        ..TextFormat::simple(theme::font(theme::BODY_SIZE), Palette::of(ui).primary)
+    };
+    truncated(ui, text, format, width)
+}
+
+/// Lays out text on one line.
+pub fn body(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
+    let format = TextFormat::simple(theme::font(theme::BODY_SIZE), Palette::of(ui).primary);
+    truncated(ui, text, format, width)
+}
+
+/// Lays out less important text on one line.
+pub fn detail_line(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
+    let format = TextFormat::simple(theme::font(theme::SMALL_SIZE), Palette::of(ui).secondary);
+    truncated(ui, text, format, width)
+}
+
+/// Draws lines of text below each other.
+pub fn lines(ui: &Ui, rect: Rect, align: Align2, lines: &[Arc<Galley>]) {
+    let gaps = ROW_LINE_GAP * lines.len().saturating_sub(1) as f32;
+    let height = lines.iter().map(|line| line.size().y).sum::<f32>() + gaps;
+    let mut top = rect.center().y - height / 2.0;
+    for line in lines {
+        let row = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), line.size().y));
+        let position = align.align_size_within_rect(line.size(), row).min;
+        top += line.size().y + ROW_LINE_GAP;
+        ui.painter()
+            .galley(position, Arc::clone(line), Color32::PLACEHOLDER);
+    }
 }
 
 /// Lays out one line of text that ends with an ellipsis if it is wider than allowed.
-fn truncated(ui: &Ui, text: &str, font: FontId, width: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, Color32::PLACEHOLDER);
+fn truncated(ui: &Ui, text: &str, format: TextFormat, width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::single_section(text.to_owned(), format);
     job.wrap.max_width = width;
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;

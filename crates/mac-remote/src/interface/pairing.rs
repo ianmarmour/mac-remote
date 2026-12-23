@@ -6,7 +6,7 @@ use eframe::egui::{
     StrokeKind, TextEdit, Ui, UiBuilder, vec2,
 };
 
-use super::theme;
+use super::theme::{self, Palette};
 use crate::controller::{Command, PairingStep};
 
 /// The number of digits in a code.
@@ -91,6 +91,7 @@ impl PairingPrompt {
             }
         }
 
+        let palette = Palette::of(ui);
         let mut digits = self.code.chars();
         for index in 0..DIGITS {
             let is_next = usize::from(index) == self.code.len() && response.has_focus();
@@ -99,11 +100,11 @@ impl PairingPrompt {
             ui.painter().rect(
                 digit,
                 CornerRadius::same(theme::CORNER_RADIUS),
-                theme::SURFACE,
+                palette.fill,
                 if is_next {
                     Stroke::new(OUTLINE_WIDTH, theme::ACCENT)
                 } else {
-                    Stroke::NONE
+                    ui.visuals().widgets.inactive.bg_stroke
                 },
                 StrokeKind::Inside,
             );
@@ -113,7 +114,7 @@ impl PairingPrompt {
                     Align2::CENTER_CENTER,
                     character,
                     FontId::new(DIGIT_SIZE, FontFamily::Monospace),
-                    theme::PRIMARY,
+                    palette.primary,
                 );
             }
         }

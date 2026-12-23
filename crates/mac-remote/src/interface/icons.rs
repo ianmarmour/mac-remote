@@ -2,21 +2,21 @@
 
 use std::f32::consts::TAU;
 
-use eframe::egui::{
-    Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2,
-};
+use eframe::egui::{Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, vec2};
 
-use super::theme;
+use super::theme::Palette;
 
 /// The width of lines, relative to the size of a symbol.
-const LINE_WIDTH: f32 = 0.11;
+const LINE_WIDTH: f32 = 0.08;
 /// The part of a full turn that the opening of the power symbol takes.
 const POWER_OPENING: f32 = 0.18;
+/// How much of the color of a television's frame its screen has.
+const SCREEN_OPACITY: f32 = 0.2;
 /// The number of lines that make up a curve.
 const CURVE_SEGMENTS: u8 = 32;
 
 /// A symbol on a control.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     /// An angle that points up.
     Up,
@@ -42,10 +42,17 @@ pub enum Icon {
 
 impl Icon {
     /// Draws the symbol in a square of the given size.
-    pub fn paint(self, painter: &Painter, center: Pos2, size: f32, color: Color32) {
+    pub fn paint(self, ui: &Ui, center: Pos2, size: f32) {
+        self.paint_in(ui, center, size, Palette::of(ui).primary);
+    }
+
+    /// Draws the symbol in a color.
+    pub fn paint_in(self, ui: &Ui, center: Pos2, size: f32, color: Color32) {
+        let mut painter = ui.painter().clone();
         // Shapes overlap, which would show if they were translucent.
-        let color = theme::BACKGROUND.lerp_to_gamma(color, painter.opacity());
-        let mut painter = painter.clone();
+        let color = Palette::of(ui)
+            .glass
+            .lerp_to_gamma(color, painter.opacity());
         painter.set_opacity(1.0);
         let at = |x: f32, y: f32| center + vec2(x, y) * size;
         let stroke = Stroke::new((size * LINE_WIDTH).max(1.5), color);
@@ -62,22 +69,20 @@ impl Icon {
             Self::Left => line(vec![at(0.2, -0.4), at(-0.2, 0.0), at(0.2, 0.4)]),
             Self::Right => line(vec![at(-0.2, -0.4), at(0.2, 0.0), at(-0.2, 0.4)]),
             Self::Television => {
-                painter.rect_stroke(
+                painter.rect(
                     Rect::from_min_max(at(-0.5, -0.4), at(0.5, 0.25)),
-                    CornerRadius::same(2),
+                    CornerRadius::same(3),
+                    color.gamma_multiply(SCREEN_OPACITY),
                     stroke,
                     StrokeKind::Middle,
                 );
-                line(vec![at(-0.22, 0.45), at(0.22, 0.45)]);
+                line(vec![at(-0.2, 0.42), at(0.2, 0.42)]);
             }
             Self::PlayPause => {
-                painter.add(Shape::convex_polygon(
-                    vec![at(-0.5, -0.35), at(0.02, 0.0), at(-0.5, 0.35)],
-                    color,
-                    Stroke::NONE,
-                ));
-                line(vec![at(0.2, -0.3), at(0.2, 0.3)]);
-                line(vec![at(0.45, -0.3), at(0.45, 0.3)]);
+                let corner = at(-0.5, -0.31);
+                line(vec![corner, at(0.02, 0.0), at(-0.5, 0.31), corner]);
+                line(vec![at(0.22, -0.31), at(0.22, 0.31)]);
+                line(vec![at(0.48, -0.31), at(0.48, 0.31)]);
             }
             Self::Plus => {
                 line(vec![at(-0.4, 0.0), at(0.4, 0.0)]);

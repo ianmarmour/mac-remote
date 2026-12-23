@@ -1,20 +1,27 @@
-//! The round control that clicks, holds, and swipes.
+//! The square control that clicks, holds, and swipes.
 
 use companion::{Button, ButtonState, TouchPhase, TouchPoint};
-use eframe::egui::{Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use eframe::egui::{Id, Pos2, Rect, Response, Sense, Ui, Vec2, pos2, vec2};
 use std::time::Duration;
 
-use super::{icons::Icon, theme, widgets};
+use super::{
+    glass::{self, Pane},
+    icons::Icon,
+    theme::Palette,
+    widgets::{self, Hold},
+};
 use crate::controller::Command;
 
-/// The diameter of the clickpad.
-const DIAMETER: f32 = 240.0;
+/// The width and height of the clickpad.
+pub const SIZE: f32 = 288.0;
+/// The radius of its corners.
+const RADIUS: f32 = 40.0;
 /// The diameter of the part that selects.
-const CENTER_DIAMETER: f32 = 96.0;
+const CENTER_DIAMETER: f32 = 104.0;
 /// The distance between the center and the symbols for directions.
-const SYMBOL_DISTANCE: f32 = 86.0;
+const SYMBOL_DISTANCE: f32 = 114.0;
 /// The size of the symbols for directions.
-const SYMBOL_SIZE: f32 = 18.0;
+const SYMBOL_SIZE: f32 = 19.0;
 /// The diameter of the mark that follows a swipe.
 const SWIPE_MARK_DIAMETER: f32 = 28.0;
 /// How far the pointer moves before a press becomes a swipe.
@@ -59,7 +66,7 @@ impl Clickpad {
     /// Draws the clickpad and reports what the pointer does. `held` lists the buttons that keys
     /// hold.
     pub fn show(&mut self, ui: &mut Ui, held: &[Button], commands: &mut Vec<Command>) {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(DIAMETER), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(SIZE), Sense::hover());
         let regions = regions(rect).map(|(button, label, region)| {
             let response = ui.interact(region, ui.scope_id().with(label), widgets::HOLDABLE);
             widgets::describe(ui, &response, label);
@@ -100,13 +107,11 @@ impl Clickpad {
         commands: &mut Vec<Command>,
     ) -> Gesture {
         match (self.gesture, pointer) {
-            (Gesture::None, Some(start)) if start.distance(rect.center()) <= DIAMETER / 2.0 => {
-                Gesture::Undecided {
-                    button: button_at(rect, start),
-                    start,
-                    time,
-                }
-            }
+            (Gesture::None, Some(start)) => Gesture::Undecided {
+                button: button_at(rect, start),
+                start,
+                time,
+            },
             (Gesture::Undecided { button, .. }, None) => {
                 tap(button, commands);
                 Gesture::None
@@ -158,9 +163,18 @@ impl Clickpad {
         held: &[Button],
         pointer: Option<Pos2>,
     ) {
-        let painter = ui.painter();
+        let palette = Palette::of(ui);
         let center = rect.center();
-        painter.circle_filled(center, DIAMETER / 2.0, theme::SURFACE);
+        glass::lay(
+            ui,
+            Pane {
+                id: Id::unique("clickpad"),
+                rect,
+                radius: RADIUS,
+                opacity: 1.0,
+            },
+        );
+        let painter = ui.painter();
         for (button, response) in regions {
             let is_held = held.contains(button)
                 || match self.gesture {
@@ -169,33 +183,23 @@ impl Clickpad {
                     }
                     Gesture::None | Gesture::Swiping { .. } => false,
                 };
+            let hold = if is_held { Hold::Held } else { Hold::Released };
+            let fill = widgets::highlight(ui, response, hold);
             let Some((icon, direction)) = symbol(*button) else {
-                let fill = if is_held {
-                    theme::SURFACE_PRESSED
-                } else {
-                    theme::SURFACE_HOVERED
-                };
-                let outline = widgets::outline(response);
-                painter.circle(center, CENTER_DIAMETER / 2.0, fill, outline);
+                let radius = CENTER_DIAMETER / 2.0;
+                painter.circle_filled(center, radius, palette.fill);
+                let outline = widgets::inner_outline(ui, response);
+                painter.circle(center, radius, fill, outline);
                 continue;
             };
             let position = center + direction * SYMBOL_DISTANCE;
-            if is_held {
-                painter.circle_filled(position, SYMBOL_SIZE, theme::SURFACE_PRESSED);
-            }
-            painter.circle_stroke(position, SYMBOL_SIZE, widgets::outline(response));
-            icon.paint(painter, position, SYMBOL_SIZE, theme::PRIMARY);
+            painter.circle(position, SYMBOL_SIZE, fill, widgets::outline(response));
+            icon.paint(ui, position, SYMBOL_SIZE);
         }
         if let (Gesture::Swiping { .. }, Some(position)) = (self.gesture, pointer) {
-            let offset = position - center;
-            let limit = (DIAMETER - SWIPE_MARK_DIAMETER) / 2.0;
-            let offset = offset * (limit / offset.length().max(limit));
-            painter.circle(
-                center + offset,
-                SWIPE_MARK_DIAMETER / 2.0,
-                theme::ACCENT,
-                Stroke::NONE,
-            );
+            let limit = Vec2::splat((SIZE - SWIPE_MARK_DIAMETER - RADIUS) / 2.0);
+            let offset = (position - center).clamp(-limit, limit);
+            painter.circle_filled(center + offset, SWIPE_MARK_DIAMETER / 2.0, palette.pressed);
         }
     }
 }
@@ -268,6 +272,6 @@ fn symbol(button: Button) -> Option<(Icon, Vec2)> {
 /// Converts a pointer position to a point on the touch surface. Swipes start in its center, so
 /// that they have the same room in every direction.
 fn touch_point(start: Pos2, position: Pos2) -> TouchPoint {
-    let offset = (position - start) / DIAMETER;
+    let offset = (position - start) / SIZE;
     TouchPoint::from_fractions(0.5 + offset.x, 0.5 + offset.y)
 }

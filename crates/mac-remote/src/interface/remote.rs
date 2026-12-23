@@ -2,37 +2,42 @@
 
 use companion::{Button, ButtonState, PowerState, TextFocus};
 use eframe::egui::{
-    Align, CornerRadius, Id, Layout, Rect, Response, RichText, Sense, StrokeKind, TextEdit, Ui,
-    pos2, vec2,
+    Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Rect, Response, RichText, Sense,
+    StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 
 use super::{
-    clickpad::Clickpad,
+    clickpad::{self, Clickpad},
+    glass::{self, Pane},
     icons::Icon,
     keys::{KeyMode, RemoteKeys},
-    theme,
+    theme::{self, GAP, Palette},
     widgets::{self, Hold},
 };
 use crate::controller::{Command, Link, Remote};
 
-/// The height of the bar with the Apple TV's name.
-const HEADER_HEIGHT: f32 = 44.0;
-/// The diameter of the button that controls the power.
-const POWER_DIAMETER: f32 = 40.0;
-/// The size of the symbol that leads back to the list.
-const LEAVE_ICON_SIZE: f32 = 14.0;
+/// The height of the glass with the Apple TV's name, and of the button that controls the power.
+const HEADER_HEIGHT: f32 = 48.0;
+/// The distance between the content of the glass with the name and its edge.
+const NAME_PADDING: f32 = 18.0;
+/// The size of the symbol that leads to the list.
+const LIST_ICON_SIZE: f32 = 11.0;
 /// The diameter of the light that shows the state of the connection.
 const LIGHT_DIAMETER: f32 = 8.0;
-/// The diameter of the buttons below the clickpad.
-const BUTTON_DIAMETER: f32 = 64.0;
-/// The distance between the buttons below the clickpad.
-const BUTTON_GAP: f32 = 24.0;
-/// The size of the control for the volume.
-const VOLUME_SIZE: [f32; 2] = [240.0, 52.0];
+/// The distance between the light, the name, and the symbol.
+const NAME_GAP: f32 = 9.0;
+/// The diameter of the button in the middle of the row below the clickpad.
+const MIDDLE_DIAMETER: f32 = 84.0;
+/// The diameter of the buttons at the sides of the row below the clickpad.
+const SIDE_DIAMETER: f32 = 64.0;
+/// The height of the control for the volume.
+const VOLUME_HEIGHT: f32 = 48.0;
 /// The size of the symbols on the control for the volume.
 const VOLUME_ICON_SIZE: f32 = 18.0;
-/// The distance between groups of controls.
-const GROUP_GAP: f32 = 18.0;
+/// The height of the text field.
+const TEXT_HEIGHT: f32 = 42.0;
+/// How far the text field moves while it appears.
+const TEXT_SLIDE: f32 = 8.0;
 
 /// The remote, which remembers what is only relevant on this Mac.
 #[derive(Debug, Default)]
@@ -55,96 +60,98 @@ impl RemoteScreen {
             self.pointer = None;
         }
         let held = apply_keys(ui, is_connected, commands);
+        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
         show_header(ui, remote, commands);
-        ui.add_space(GROUP_GAP);
-        ui.with_layout(Layout::top_down(Align::Center), |ui| {
-            ui.add_enabled_ui(is_connected, |ui| {
-                self.show_buttons(ui, remote, &held, commands);
-            });
+        ui.add_enabled_ui(is_connected, |ui| {
+            self.clickpad.show(ui, &held, commands);
+            self.show_buttons(ui, &held, commands);
+            self.show_volume(ui, &held, commands);
+            self.text.show(ui, &remote.text, commands);
         });
     }
 
-    /// Draws the buttons.
-    fn show_buttons(
-        &mut self,
-        ui: &mut Ui,
-        remote: &Remote,
-        held: &[Button],
-        commands: &mut Vec<Command>,
-    ) {
-        self.clickpad.show(ui, held, commands);
-        ui.add_space(GROUP_GAP);
-
+    /// Draws the row of buttons below the clickpad, which ends where the clickpad does.
+    fn show_buttons(&mut self, ui: &mut Ui, held: &[Button], commands: &mut Vec<Command>) {
         let buttons = [
-            (Button::Back, Icon::Left, "Back"),
-            (Button::Home, Icon::Television, "Home"),
-            (Button::PlayPause, Icon::PlayPause, "Play or Pause"),
+            (
+                Button::PlayPause,
+                Icon::PlayPause,
+                "Play or Pause",
+                SIDE_DIAMETER,
+            ),
+            (Button::Back, Icon::Left, "Back", MIDDLE_DIAMETER),
+            (Button::Home, Icon::Television, "Home", SIDE_DIAMETER),
         ];
-        let width = 3.0 * BUTTON_DIAMETER + 2.0 * BUTTON_GAP;
-        ui.allocate_ui_with_layout(
-            vec2(width, BUTTON_DIAMETER),
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = BUTTON_GAP;
-                for (button, icon, label) in buttons {
-                    let hold = hold(held, button);
-                    let response = widgets::round_button(ui, icon, label, BUTTON_DIAMETER, hold);
-                    self.hold(ui, button, &response, commands);
-                }
-            },
-        );
-        ui.add_space(GROUP_GAP);
-        self.show_volume(ui, held, commands);
-        ui.add_space(GROUP_GAP);
-        self.text.show(ui, &remote.text, commands);
+        let size = vec2(clickpad::SIZE, MIDDLE_DIAMETER);
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+            let diameters: f32 = buttons.iter().map(|(.., diameter)| diameter).sum();
+            ui.spacing_mut().item_spacing.x = (clickpad::SIZE - diameters) / 2.0;
+            for (button, icon, label, diameter) in buttons {
+                let hold = hold(held, button);
+                let response = widgets::round_button(ui, icon, label, diameter, hold);
+                self.hold(ui, button, &response, commands);
+            }
+        });
     }
 
     /// Draws one control with a half for each direction of the volume.
     fn show_volume(&mut self, ui: &mut Ui, held: &[Button], commands: &mut Vec<Command>) {
-        let (rect, _) = ui.allocate_exact_size(VOLUME_SIZE.into(), Sense::hover());
+        let size = vec2(clickpad::SIZE, VOLUME_HEIGHT);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let radius = VOLUME_HEIGHT / 2.0;
+        glass::lay(
+            ui,
+            Pane {
+                id: Id::unique("volume"),
+                rect,
+                radius,
+                opacity: 1.0,
+            },
+        );
         let (left, right) = rect.split_left_right_at_fraction(0.5);
-        let radius = VOLUME_SIZE[1] / 2.0;
+        let round = radius as u8;
         let halves = [
-            (Button::VolumeDown, Icon::Minus, "Volume Down", left, -1.0),
-            (Button::VolumeUp, Icon::Plus, "Volume Up", right, 1.0),
+            (
+                Button::VolumeDown,
+                Icon::Minus,
+                "Volume Down",
+                left,
+                left.left() + VOLUME_HEIGHT,
+                CornerRadius {
+                    nw: round,
+                    sw: round,
+                    ..CornerRadius::ZERO
+                },
+            ),
+            (
+                Button::VolumeUp,
+                Icon::Plus,
+                "Volume Up",
+                right,
+                right.right() - VOLUME_HEIGHT,
+                CornerRadius {
+                    ne: round,
+                    se: round,
+                    ..CornerRadius::ZERO
+                },
+            ),
         ];
-        for (button, icon, label, half, side) in halves {
+        for (button, icon, label, half, icon_position, corners) in halves {
             let response = ui.interact(half, ui.scope_id().with(label), widgets::HOLDABLE);
-            // The half reaches under the other one, whose corners are square there.
-            let radius = radius as u8;
-            let corners = if side < 0.0 {
-                CornerRadius {
-                    nw: radius,
-                    sw: radius,
-                    ne: 0,
-                    se: 0,
-                }
-            } else {
-                CornerRadius {
-                    ne: radius,
-                    se: radius,
-                    nw: 0,
-                    sw: 0,
-                }
-            };
             ui.painter().rect(
                 half,
                 corners,
-                widgets::fill(&response, hold(held, button)),
+                widgets::highlight(ui, &response, hold(held, button)),
                 widgets::outline(&response),
                 StrokeKind::Inside,
             );
-            let position = half.center() + vec2(side * half.width() / 4.0, 0.0);
-            icon.paint(ui.painter(), position, VOLUME_ICON_SIZE, theme::PRIMARY);
+            let position = pos2(icon_position, half.center().y);
+            icon.paint(ui, position, VOLUME_ICON_SIZE);
             widgets::describe(ui, &response, label);
             self.hold(ui, button, &response, commands);
         }
-        Icon::Speaker.paint(
-            ui.painter(),
-            rect.center(),
-            VOLUME_ICON_SIZE,
-            theme::SECONDARY,
-        );
+        let color = Palette::of(ui).secondary;
+        Icon::Speaker.paint_in(ui, rect.center(), VOLUME_ICON_SIZE, color);
     }
 
     /// Holds a button on the Apple TV for as long as the pointer holds a control.
@@ -182,55 +189,70 @@ fn apply_keys(ui: &Ui, is_connected: bool, commands: &mut Vec<Command>) -> Vec<B
     keys.held_buttons()
 }
 
-/// Draws the bar with the Apple TV's name and power button.
+/// Draws the Apple TV's name and the power button.
 fn show_header(ui: &mut Ui, remote: &Remote, commands: &mut Vec<Command>) {
-    let size = vec2(ui.available_width(), HEADER_HEIGHT);
-    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+    ui.horizontal(|ui| {
+        if show_device(ui, remote).clicked() {
+            commands.push(Command::Leave);
+        }
         let (label, button) = match remote.power {
             Some(PowerState::Asleep) => ("Wake Up", Button::Wake),
             _ => ("Sleep", Button::Sleep),
         };
         ui.add_enabled_ui(remote.link == Link::Connected, |ui| {
             let icon = Icon::Power;
-            if widgets::round_button(ui, icon, label, POWER_DIAMETER, Hold::Released).clicked() {
+            if widgets::round_button(ui, icon, label, HEADER_HEIGHT, Hold::Released).clicked() {
                 // tvOS reacts when these buttons are released.
                 commands.push(Command::Button(button, ButtonState::Released));
             }
         });
-        if show_device(ui, remote).clicked() {
-            commands.push(Command::Leave);
-        }
     });
 }
 
-/// Adds a button with the name and state of the Apple TV, which leads back to the list.
+/// Adds a button with the name and state of the Apple TV, which leads to the list.
 fn show_device(ui: &mut Ui, remote: &Remote) -> Response {
     let (status, color) = match (remote.link, remote.power) {
         (Link::Connecting, _) => ("Connecting…", theme::ATTENTION),
         (Link::Reconnecting, _) => ("Reconnecting…", theme::ATTENTION),
-        (Link::Connected, Some(PowerState::Asleep)) => ("Asleep", theme::SECONDARY),
+        (Link::Connected, Some(PowerState::Asleep)) => ("Asleep", Palette::of(ui).secondary),
         (Link::Connected, _) => ("Connected", theme::GOOD),
     };
-    let name = remote.device.to_string();
-    let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
-    let fill = if response.hovered() {
-        theme::SURFACE
-    } else {
-        theme::BACKGROUND
-    };
-    let corners = CornerRadius::same(theme::CORNER_RADIUS);
-    let outline = widgets::outline(&response);
-    let painter = ui.painter();
-    painter.rect(rect, corners, fill, outline, StrokeKind::Inside);
-    let icon = pos2(rect.left() + LEAVE_ICON_SIZE, rect.center().y);
-    Icon::Left.paint(painter, icon, LEAVE_ICON_SIZE, theme::SECONDARY);
-    let light = pos2(rect.right() - 2.0 * LIGHT_DIAMETER, rect.center().y);
-    painter.circle_filled(light, LIGHT_DIAMETER / 2.0, color);
-    let text = Rect::from_min_max(
-        pos2(icon.x + LEAVE_ICON_SIZE, rect.top()),
-        pos2(light.x - LIGHT_DIAMETER, rect.bottom()),
+    let size = vec2(clickpad::SIZE - GAP - HEADER_HEIGHT, HEADER_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let radius = HEADER_HEIGHT / 2.0;
+    glass::lay(
+        ui,
+        Pane {
+            id: Id::unique("name"),
+            rect,
+            radius,
+            opacity: 1.0,
+        },
     );
-    widgets::lines(ui, text, &name, status);
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(radius as u8),
+        widgets::highlight(ui, &response, Hold::Released),
+        widgets::outline(&response),
+        StrokeKind::Inside,
+    );
+
+    let name = remote.device.to_string();
+    let around = LIGHT_DIAMETER + LIST_ICON_SIZE + 2.0 * NAME_GAP;
+    let room = rect.width() - 2.0 * NAME_PADDING - around;
+    let mut lines = vec![widgets::title(ui, &name, room)];
+    // The light is enough when everything works.
+    if color != theme::GOOD {
+        lines.push(widgets::detail_line(ui, status, room));
+    }
+    let width = lines.iter().map(|line| line.size().x).fold(0.0, f32::max);
+    let text = Rect::from_center_size(rect.center(), vec2(width, rect.height()));
+    widgets::lines(ui, text, Align2::CENTER_CENTER, &lines);
+    let light = text.left_center() - vec2(NAME_GAP + LIGHT_DIAMETER / 2.0, 0.0);
+    ui.painter()
+        .circle_filled(light, LIGHT_DIAMETER / 2.0, color);
+    let icon = text.right_center() + vec2(NAME_GAP + LIST_ICON_SIZE / 2.0, 0.0);
+    Icon::Right.paint_in(ui, icon, LIST_ICON_SIZE, Palette::of(ui).secondary);
     let description = format!("{name}, {status}. Show all Apple TVs");
     widgets::describe(ui, &response, &description);
     response
@@ -258,14 +280,43 @@ impl TextMirror {
     /// What the empty text field shows, which also describes it to assistive technology.
     const HINT: &str = "Type on Apple TV";
 
-    /// Draws the text field while the Apple TV has one.
+    /// Draws the text field while the Apple TV has one. It fades out afterwards.
     fn show(&mut self, ui: &mut Ui, focus: &TextFocus, commands: &mut Vec<Command>) {
-        let TextFocus::Focused(reported) = focus else {
+        let id = Id::unique(Self::HINT);
+        let is_shown = matches!(focus, TextFocus::Focused(_));
+        let visibility = theme::visibility(ui, id, is_shown);
+        if is_shown || visibility > 0.0 {
+            let size = vec2(clickpad::SIZE, TEXT_HEIGHT);
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let rect = rect.translate(vec2(0.0, (visibility - 1.0) * TEXT_SLIDE));
+            glass::lay(
+                ui,
+                Pane {
+                    id,
+                    rect,
+                    radius: TEXT_HEIGHT / 2.0,
+                    opacity: visibility,
+                },
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                ui.multiply_opacity(visibility);
+                self.show_text(ui, id, focus, commands);
+            });
+        }
+        if !is_shown {
             self.seen = None;
+        }
+    }
+
+    /// Draws the text, which can be edited while the Apple TV has a text field.
+    fn show_text(&mut self, ui: &mut Ui, id: Id, focus: &TextFocus, commands: &mut Vec<Command>) {
+        let rect = ui.max_rect().shrink2(vec2(NAME_PADDING, 0.0));
+        let TextFocus::Focused(reported) = focus else {
+            let text = widgets::body(ui, &self.text, rect.width());
+            widgets::lines(ui, rect, Align2::LEFT_CENTER, &[text]);
             return;
         };
         let has_appeared = self.seen.is_none();
-        let id = Id::unique(Self::HINT);
         let is_editing = ui.memory(|memory| memory.has_focus(id));
         if self.seen.as_ref() != Some(reported) {
             if has_appeared || !is_editing {
@@ -273,12 +324,14 @@ impl TextMirror {
             }
             self.seen = Some(reported.clone());
         }
+        let hint = RichText::new(Self::HINT).color(Palette::of(ui).secondary);
         let field = TextEdit::singleline(&mut self.text)
             .id(id)
-            .hint_text(RichText::new(Self::HINT).color(theme::SECONDARY))
-            .margin(vec2(12.0, 9.0))
-            .desired_width(f32::INFINITY);
-        let response = ui.add(field);
+            .hint_text(hint)
+            .frame(Frame::NONE)
+            .background_color(Color32::TRANSPARENT)
+            .align(Align2::LEFT_CENTER);
+        let response = ui.put(rect, field);
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_label(Self::HINT));
         if has_appeared {

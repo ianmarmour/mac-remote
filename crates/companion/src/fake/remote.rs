@@ -24,12 +24,6 @@ const BUTTON_SLEEP: u64 = 12;
 const BUTTON_WAKE: u64 = 13;
 /// The transfer ID of events, which clients ignore.
 const EVENT_TRANSFER_ID: u64 = 1234;
-/// The installed apps, as identifiers and names.
-const APPS: [(&str, &str); 3] = [
-    ("com.example.video", "Video"),
-    ("com.example.arcade", "arcade"),
-    ("com.example.music", "Music"),
-];
 
 /// Handles a message and answers it if it is a request.
 pub fn handle(state: &mut State, peer: SocketAddr, message: &Dictionary) -> Result<()> {
@@ -76,9 +70,6 @@ fn perform(state: &mut State, identifier: &str, content: &Dictionary) -> Result<
         "_systemInfo" | "_touchStart" | "_interest" | "_tiStop" => {}
         "_sessionStart" => return Ok(Dictionary::from([("_sid", 5555.into())])),
         "FetchAttentionState" => return Ok(power_content(state.power)),
-        "FetchLaunchableApplicationsEvent" => {
-            return Ok(Dictionary::from(APPS.map(|(id, name)| (id, name.into()))));
-        }
         "_tiStart" => return Ok(text_content(state)),
         "_tiC" => {
             let archive = require(content, TEXT_ARCHIVE, Value::as_data)?;
@@ -101,10 +92,6 @@ fn perform(state: &mut State, identifier: &str, content: &Dictionary) -> Result<
             let x = require(content, "_cx", Value::as_integer)?;
             let y = require(content, "_cy", Value::as_integer)?;
             state.received.push(Received::Touch(phase, [x, y]));
-        }
-        "_launchApp" => {
-            let app = require(content, "_bundleID", Value::as_str)?;
-            state.received.push(Received::Launch(app.to_owned()));
         }
         _ => return Err(Error::Declined("No request handler".to_owned())),
     }

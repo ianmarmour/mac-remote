@@ -2,7 +2,7 @@
 
 Controls the Apple TVs on the local network from a Mac.
 
-![The remote and the list of apps](docs/images/screens.png)
+<img src="docs/images/remote.png" alt="The remote" width="320">
 
 ## Installation
 

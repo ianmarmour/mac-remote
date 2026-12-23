@@ -16,7 +16,7 @@ mod srp;
 mod text_input;
 mod tlv8;
 
-pub use command::{App, BundleId, Button, ButtonState, PowerState, TouchPhase, TouchPoint};
+pub use command::{Button, ButtonState, PowerState, TouchPhase, TouchPoint};
 pub use credentials::{Credentials, InvalidKey, Key};
 pub use discovery::{Device, DeviceName, Discovery, DiscoveryEvent, PairingSupport};
 pub use error::{Error, Result};

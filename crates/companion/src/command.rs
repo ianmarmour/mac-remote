@@ -1,7 +1,5 @@
 //! What a client can ask an Apple TV to do.
 
-use std::fmt;
-
 /// A button on the remote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -78,31 +76,6 @@ impl TouchPoint {
             y: scale(y),
         }
     }
-}
-
-/// The identifier of an app.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BundleId(pub(crate) String);
-
-impl From<&str> for BundleId {
-    fn from(identifier: &str) -> Self {
-        Self(identifier.to_owned())
-    }
-}
-
-impl fmt::Display for BundleId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-/// An installed app.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct App {
-    /// The app's identifier.
-    pub id: BundleId,
-    /// The app's name, in the language of the Apple TV.
-    pub name: String,
 }
 
 /// Whether an Apple TV sleeps.

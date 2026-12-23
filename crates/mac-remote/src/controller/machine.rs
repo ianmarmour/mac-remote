@@ -10,7 +10,7 @@ use std::{
 };
 
 use companion::{
-    App, Credentials, Device, DeviceName, DiscoveryEvent, Error, Event, PairSetup, PairingCode,
+    Credentials, Device, DeviceName, DiscoveryEvent, Error, Event, PairSetup, PairingCode,
     PairingSupport, PowerState, Result, Session, TextFocus,
 };
 use tracing::{info, warn};
@@ -95,8 +95,6 @@ struct Target {
     power: Option<PowerState>,
     /// Its focused text field.
     text: TextFocus,
-    /// Its apps, sorted by name.
-    apps: Vec<App>,
 }
 
 /// The connection to the Apple TV under control.
@@ -130,7 +128,6 @@ impl Target {
             history: History::New,
             power: None,
             text: TextFocus::Unfocused,
-            apps: Vec::new(),
         }
     }
 
@@ -293,9 +290,6 @@ impl<F: Fn(Snapshot)> Machine<F> {
                     self.observe(Event::Text(focus));
                 }
             }
-            Command::Launch(app) => {
-                self.exchange(|session| session.launch(&app));
-            }
         }
     }
 
@@ -448,14 +442,8 @@ impl<F: Fn(Snapshot)> Machine<F> {
     fn describe(&mut self) {
         self.refresh_power();
         let text = self.exchange(|session| tolerate(session.text_focus()));
-        let apps = self.exchange(|session| tolerate(session.apps()));
-        if let Activity::Controlling(target) = &mut self.activity {
-            if let Some(Some(text)) = text {
-                target.text = text;
-            }
-            if let Some(Some(apps)) = apps {
-                target.apps = apps;
-            }
+        if let Some(Some(text)) = text {
+            self.observe(Event::Text(text));
         }
     }
 
@@ -573,7 +561,6 @@ impl<F: Fn(Snapshot)> Machine<F> {
                 },
                 power: target.power,
                 text: target.text.clone(),
-                apps: target.apps.clone(),
             }),
         };
         Snapshot {

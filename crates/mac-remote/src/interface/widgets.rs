@@ -81,8 +81,8 @@ pub fn round_button(ui: &mut Ui, icon: Icon, label: &str, diameter: f32, hold: H
     response
 }
 
-/// Adds a row as wide as the window, with a title, an optional second line, and a symbol.
-pub fn row(ui: &mut Ui, title: &str, detail: Option<&str>, icon: Option<Icon>) -> Response {
+/// Adds a row as wide as the window, with a title, a second line, and an optional symbol.
+pub fn row(ui: &mut Ui, title: &str, detail: &str, icon: Option<Icon>) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     ui.painter().rect(
@@ -103,24 +103,18 @@ pub fn row(ui: &mut Ui, title: &str, detail: Option<&str>, icon: Option<Icon>) -
     response
 }
 
-/// Draws a title and an optional second line, centered vertically and cut off at the right.
-pub fn lines(ui: &Ui, rect: Rect, title: &str, detail: Option<&str>) {
+/// Draws a title and a second line, centered vertically and cut off at the right.
+pub fn lines(ui: &Ui, rect: Rect, title: &str, detail: &str) {
     let title = truncated(ui, title, theme::font(theme::BODY_SIZE), rect.width());
-    let detail =
-        detail.map(|detail| truncated(ui, detail, theme::font(theme::SMALL_SIZE), rect.width()));
-    let detail_height = detail
-        .as_ref()
-        .map_or(0.0, |detail| ROW_LINE_GAP + detail.size().y);
-    let height = title.size().y + detail_height;
+    let detail = truncated(ui, detail, theme::font(theme::SMALL_SIZE), rect.width());
+    let height = title.size().y + ROW_LINE_GAP + detail.size().y;
     let mut position = Align2::LEFT_CENTER
         .align_size_within_rect(vec2(rect.width(), height), rect)
         .min;
     let title_height = title.size().y;
     ui.painter().galley(position, title, theme::PRIMARY);
-    if let Some(detail) = detail {
-        position.y += title_height + ROW_LINE_GAP;
-        ui.painter().galley(position, detail, theme::SECONDARY);
-    }
+    position.y += title_height + ROW_LINE_GAP;
+    ui.painter().galley(position, detail, theme::SECONDARY);
 }
 
 /// Lays out one line of text that ends with an ellipsis if it is wider than allowed.

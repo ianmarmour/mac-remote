@@ -82,7 +82,7 @@ pub struct Palette {
     pub hovered: Color32,
     /// Controls that are held.
     pub pressed: Color32,
-    /// The edge of glass that the interface draws.
+    /// The light on the edge of glass, or the outline of controls with increased contrast.
     pub edge: Color32,
 }
 
@@ -101,7 +101,7 @@ const STANDARD: Palette = Palette {
     fill: Color32::from_rgba_premultiplied(0x1C, 0x1C, 0x1C, 0x1C),
     hovered: Color32::from_rgba_premultiplied(0x2C, 0x2C, 0x2C, 0x2C),
     pressed: Color32::from_rgba_premultiplied(0x58, 0x58, 0x58, 0x58),
-    edge: Color32::from_rgba_premultiplied(0x38, 0x38, 0x38, 0x38),
+    edge: Color32::from_rgba_premultiplied(0x70, 0x70, 0x70, 0x70),
 };
 impl Palette {
     /// Returns the colors for a contrast.

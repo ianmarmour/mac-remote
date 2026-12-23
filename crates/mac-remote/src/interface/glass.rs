@@ -3,14 +3,17 @@
 use std::mem;
 
 use eframe::egui::{
-    Context, CornerRadius, Frame, Id, Margin, Plugin, Rect, Shape, Stroke, StrokeKind, Ui,
-    epaint::RectShape,
+    Color32, Context, CornerRadius, Frame, Id, Margin, Plugin, Rect, Shape, Stroke, StrokeKind, Ui,
+    Vec2,
+    epaint::{PathShape, PathStroke, RectShape, RoundedRect, tessellator::path},
 };
 
 use super::theme::{self, Contrast, Glass, Palette};
 
 /// The corner radius of a card.
 const CARD_RADIUS: f32 = 26.0;
+/// The width of the line along the edge of glass.
+const EDGE_WIDTH: f32 = 1.0;
 /// The distance between the content of a card and its edge.
 const CARD_MARGIN: i8 = 14;
 
@@ -68,16 +71,41 @@ pub fn card<T>(ui: &mut Ui, label: &str, content: impl FnOnce(&mut Ui) -> T) -> 
 }
 
 /// Collects a piece of glass, and returns the part of it that the system doesn't draw.
-fn shape(ui: &Ui, pane: Pane) -> Shape {
+fn shape(ui: &Ui, mut pane: Pane) -> Shape {
+    pane.radius = pane.radius.min(pane.rect.size().min_elem() / 2.0);
     ui.ctx().plugin::<Panes>().lock().0.push(pane);
     let appearance = theme::appearance(ui.ctx());
     let palette = Palette::of(ui);
     let fill = match appearance.glass {
-        Glass::Liquid if appearance.contrast == Contrast::Standard => return Shape::Noop,
-        Glass::Liquid | Glass::Blurred => palette.glass.gamma_multiply(0.0),
+        Glass::Liquid | Glass::Blurred => Color32::TRANSPARENT,
         Glass::Painted => palette.glass.gamma_multiply(pane.opacity),
     };
-    let edge = Stroke::new(1.0, palette.edge.gamma_multiply(pane.opacity));
+    let edge = palette.edge.gamma_multiply(pane.opacity);
     let corners = CornerRadius::same(pane.radius.round() as u8);
-    RectShape::new(pane.rect, corners, fill, edge, StrokeKind::Inside).into()
+    match appearance.contrast {
+        Contrast::Standard => Shape::Vec(vec![
+            RectShape::filled(pane.rect, corners, fill).into(),
+            light(pane, edge),
+        ]),
+        Contrast::Increased => {
+            let edge = Stroke::new(EDGE_WIDTH, edge);
+            RectShape::new(pane.rect, corners, fill, edge, StrokeKind::Inside).into()
+        }
+    }
+}
+
+/// Returns the light on the edge of glass, which macOS only draws in the window with the keyboard
+/// focus. It comes from above and below, so it fades where the edge turns to the side.
+fn light(pane: Pane, color: Color32) -> Shape {
+    let radius = pane.radius - EDGE_WIDTH / 2.0;
+    let edge = pane.rect.shrink(EDGE_WIDTH / 2.0);
+    let mut points = Vec::new();
+    path::rounded_rectangle(&mut points, RoundedRect::new(edge, radius));
+    // Only this far from the center in each direction is the edge straight.
+    let straight = edge.size() / 2.0 - Vec2::splat(radius);
+    let stroke = PathStroke::new_uv(EDGE_WIDTH, move |_, position| {
+        let turn = ((position - edge.center()).abs() - straight).max(Vec2::ZERO);
+        color.gamma_multiply(turn.normalized().y.powi(2))
+    });
+    PathShape::closed_line(points, stroke).into()
 }

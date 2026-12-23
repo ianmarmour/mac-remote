@@ -3,25 +3,32 @@
 use std::collections::HashMap;
 
 use eframe::egui::Id;
-use mac_remote::interface::{Appearance, Contrast, Glass, Motion, Pane};
-use objc2::{rc::Retained, runtime::AnyClass};
+use mac_remote::interface::{Appearance, Contrast, Glass, Motion, Pane, WINDOW_SIZE};
+use objc2::{MainThreadOnly, rc::Retained, runtime::AnyClass};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSGlassEffectView, NSTitlePosition,
-    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWorkspace,
+    NSAppearance, NSAppearanceCustomization, NSBackingStoreType, NSBox, NSBoxType, NSColor,
+    NSGlassEffectView, NSPanel, NSTitlePosition, NSView, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
+    NSWindowOrderingMode, NSWindowStyleMask, NSWorkspace,
 };
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, ns_string};
 
 /// How much light the shade under Liquid Glass absorbs, from 0 to 1. Over something white, the glass
 /// may become as light as the symbols on it otherwise.
 const SHADE: f64 = 0.2;
 
-/// The glass under the interface.
+/// The room for the shadows around the glass, which would end at a visible line otherwise.
+const SHADOW_ROOM: f64 = 48.0;
+/// The height of the window with the glass, which doesn't depend on what is visible.
+const BACKDROP_HEIGHT: f64 = WINDOW_SIZE[1] as f64 + 2.0 * SHADOW_ROOM;
+
+/// The glass under the interface, in a window of its own. macOS draws clearer glass in the window with
+/// the keyboard focus, where the symbols would be hard to tell from what is behind them.
 pub struct GlassLayer {
-    /// The window.
+    /// The window with the interface.
     window: Retained<NSWindow>,
-    /// Holds the views, below the one that the interface is drawn on.
-    container: Retained<NSView>,
+    /// The window with the glass, right behind the other one.
+    backdrop: Retained<NSPanel>,
     /// What each piece looked like in the last frame, and its view.
     views: HashMap<Id, (Pane, View)>,
     /// Who draws the glass.
@@ -44,34 +51,35 @@ enum View {
 }
 
 impl GlassLayer {
-    /// Prepares a window for glass.
-    pub fn new(window: Retained<NSWindow>, main_thread: MainThreadMarker) -> Option<Self> {
-        let content = window.contentView()?;
-        // The content fills the window's frame, which only this call reaches without unsafe code.
-        let button = window.standardWindowButton(NSWindowButton::CloseButton)?;
-        let frame = content.ancestorSharedWithView(&button)?;
-        let container = NSView::new(main_thread);
-        container.setFrame(content.frame());
-        container.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
+    /// Prepares the glass under a window.
+    pub fn new(window: Retained<NSWindow>, main_thread: MainThreadMarker) -> Self {
+        let backdrop = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(main_thread),
+            window.frame(),
+            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+            NSBackingStoreType::Buffered,
+            false,
         );
-        frame.addSubview_positioned_relativeTo(
-            &container,
-            NSWindowOrderingMode::Below,
-            Some(&content),
-        );
+        backdrop.setOpaque(false);
+        backdrop.setBackgroundColor(Some(&NSColor::clearColor()));
+        backdrop.setHasShadow(false);
+        backdrop.setIgnoresMouseEvents(true);
+        backdrop.setHidesOnDeactivate(false);
+        backdrop.setCollectionBehavior(window.collectionBehavior());
+        let dark = ns_string!("NSAppearanceNameDarkAqua");
+        backdrop.setAppearance(NSAppearance::appearanceNamed(dark).as_deref());
+        attach(&window, &backdrop);
         let glass = match AnyClass::get(c"NSGlassEffectView") {
             Some(_) => Glass::Liquid,
             None => Glass::Blurred,
         };
-        Some(Self {
+        Self {
             window,
-            container,
+            backdrop,
             views: HashMap::new(),
             glass,
             main_thread,
-        })
+        }
     }
 
     /// Returns how the system wants windows to look. The transparency of the glass is up to its
@@ -96,7 +104,7 @@ impl GlassLayer {
     /// Shows the glass of the latest frame instead of the one before, in a window of the given
     /// height.
     pub fn update(&mut self, panes: Vec<Pane>, height: f32) {
-        self.resize(f64::from(height));
+        self.arrange(f64::from(height));
         self.views.retain(|id, (_, view)| {
             let is_used = panes.iter().any(|pane| pane.id == *id);
             if !is_used {
@@ -104,34 +112,54 @@ impl GlassLayer {
             }
             is_used
         });
-        let height = self.container.bounds().size.height;
         for pane in panes {
             if let Some((last, view)) = self.views.get_mut(&pane.id) {
                 if *last != pane {
-                    view.show(pane, height);
+                    view.show(pane);
                     *last = pane;
                 }
                 continue;
             }
             let view = View::new(self.glass, self.main_thread);
-            // Keeps the distance to the upper edge when the height of the window changes.
-            view.as_view()
-                .setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
-            view.show(pane, height);
-            self.container.addSubview(view.as_view());
+            view.show(pane);
+            if let Some(content) = self.backdrop.contentView() {
+                content.addSubview(view.as_view());
+            }
             self.views.insert(pane.id, (pane, view));
         }
     }
 
-    /// Changes the height of the window, whose upper edge stays where it is.
-    fn resize(&self, height: f64) {
+    /// Changes the height of the window, whose upper edge stays where it is, and puts the glass
+    /// behind it. An empty part of the window would take clicks from the windows behind it.
+    fn arrange(&self, height: f64) {
         let mut frame = self.window.frame();
         if frame.size.height != height {
             frame.origin.y += frame.size.height - height;
             frame.size.height = height;
             self.window.setFrame_display(frame, true);
         }
+        let backdrop = NSRect::new(
+            NSPoint::new(
+                frame.origin.x - SHADOW_ROOM,
+                frame.origin.y + height + SHADOW_ROOM - BACKDROP_HEIGHT,
+            ),
+            NSSize::new(frame.size.width + 2.0 * SHADOW_ROOM, BACKDROP_HEIGHT),
+        );
+        if self.backdrop.frame() != backdrop {
+            self.backdrop.setFrame_display(backdrop, true);
+        }
     }
+}
+
+/// Attaches a window to another one, so that they move, appear, and disappear together.
+#[expect(
+    unsafe_code,
+    reason = "there is no safe call that keeps two windows together"
+)]
+fn attach(window: &NSWindow, backdrop: &NSWindow) {
+    // SAFETY: Neither window closes before the application quits, so their references to each other
+    // stay valid, and the new window cannot be an ancestor of the other one.
+    unsafe { window.addChildWindow_ordered(backdrop, NSWindowOrderingMode::Below) };
 }
 
 impl View {
@@ -164,8 +192,8 @@ impl View {
         }
     }
 
-    /// Changes the view to show a piece of glass in a window with content of the given height.
-    fn show(&self, pane: Pane, height: f64) {
+    /// Changes the view to show a piece of glass.
+    fn show(&self, pane: Pane) {
         let radius = f64::from(pane.radius);
         match self {
             Self::Liquid { shade, glass } => {
@@ -181,8 +209,8 @@ impl View {
         }
         // AppKit measures upwards from the bottom of the window.
         let origin = NSPoint::new(
-            f64::from(pane.rect.left()),
-            height - f64::from(pane.rect.bottom()),
+            SHADOW_ROOM + f64::from(pane.rect.left()),
+            BACKDROP_HEIGHT - SHADOW_ROOM - f64::from(pane.rect.bottom()),
         );
         let size = NSSize::new(f64::from(pane.rect.width()), f64::from(pane.rect.height()));
         let view = self.as_view();

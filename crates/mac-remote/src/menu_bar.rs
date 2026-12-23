@@ -15,8 +15,11 @@ use mac_remote::{
     interface::{self, Interface},
     panel::{self, Click, Panel, Visibility},
 };
-use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavior};
+use objc2::{MainThreadOnly, rc::Retained};
+use objc2_app_kit::{
+    NSApplication, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSScreen, NSTitlePosition,
+    NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode,
+};
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
 use tracing::{debug, info};
 use tray_icon::{
@@ -30,6 +33,9 @@ use crate::{APP_NAME, glass::GlassLayer};
 const ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
 /// The number of pixels per point in the icon.
 const ICON_SCALE: f64 = 2.0;
+
+/// How visible the mark on the icon is, from 0 to 1.
+const HIGHLIGHT_OPACITY: f64 = 0.12;
 
 /// How often to look for changes to the system settings while the window is visible.
 const SETTINGS_INTERVAL: Duration = Duration::from_secs(1);
@@ -49,6 +55,8 @@ struct Place {
 pub struct MenuBar {
     /// The icon.
     icon: TrayIcon,
+    /// Marks the icon while the window is visible.
+    highlight: Retained<NSBox>,
     /// Receives clicks on the icon.
     clicks: Receiver<()>,
     /// Decides when the window is visible.
@@ -106,11 +114,13 @@ impl MenuBar {
         if let Some(place) = end_of_menu_bar(main_thread) {
             move_window(&window, place, main_thread);
         }
+        let highlight = highlight(&icon, main_thread).ok_or("the icon has no button")?;
         Ok(Self {
             icon,
+            highlight,
             clicks,
             panel: Panel::new(),
-            glass: GlassLayer::new(window.clone(), main_thread).ok_or("the window has no frame")?,
+            glass: GlassLayer::new(window.clone(), main_thread),
             window,
             place: None,
             main_thread,
@@ -138,12 +148,10 @@ impl MenuBar {
         let has_focus = ctx.input(|input| input.raw.focused);
         let change = self.panel.update(click, has_focus);
         self.follow_icon(ctx);
-        if self.panel.is_shown() || change.is_some() {
-            self.highlight_icon();
-        }
         let Some(visibility) = change else {
             return;
         };
+        self.highlight.setHidden(visibility == Visibility::Hidden);
         info!(?visibility, "window changed");
         let application = NSApplication::sharedApplication(self.main_thread);
         match visibility {
@@ -170,21 +178,11 @@ impl MenuBar {
         }
     }
 
-    /// Shows the glass under the last frame of the interface, and fits the window to it. An empty
-    /// part of the window would take clicks from the windows behind it.
+    /// Shows the glass under the last frame of the interface, and fits the window to it.
     pub fn show_glass(&mut self, ctx: &Context, interface: &Interface) {
         let panes = interface.panes(ctx);
         let height = interface::height(&panes);
         self.glass.update(panes, height);
-    }
-
-    /// Highlights the icon while the window is visible, like the icons of macOS. A click and the
-    /// menu of the icon end the highlight, so this repeats it.
-    fn highlight_icon(&self) {
-        let item = self.icon.ns_status_item();
-        if let Some(button) = item.and_then(|item| item.button(self.main_thread)) {
-            button.highlight(self.panel.is_shown());
-        }
     }
 
     /// Moves the window if the icon moved, for example to another screen.
@@ -211,6 +209,25 @@ impl MenuBar {
         };
         (place.icon.bottom() < place.screen.center().y).then_some(place)
     }
+}
+
+/// Adds a mark to the icon that looks like the one on icons of macOS with an open menu. Since macOS 27,
+/// the button of the icon doesn't draw it for windows.
+fn highlight(icon: &TrayIcon, main_thread: MainThreadMarker) -> Option<Retained<NSBox>> {
+    let button = icon.ns_status_item()?.button(main_thread)?;
+    let frame = button.bounds();
+    let highlight = NSBox::initWithFrame(NSBox::alloc(main_thread), frame);
+    highlight.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    highlight.setBoxType(NSBoxType::Custom);
+    highlight.setTitlePosition(NSTitlePosition::NoTitle);
+    highlight.setBorderWidth(0.0);
+    highlight.setCornerRadius(frame.size.height / 2.0);
+    highlight.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(HIGHLIGHT_OPACITY));
+    // The view that receives the clicks stays on top.
+    button.addSubview_positioned_relativeTo(&highlight, NSWindowOrderingMode::Below, None);
+    Some(highlight)
 }
 
 /// Returns the screen that all positions refer to.

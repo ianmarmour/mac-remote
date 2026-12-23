@@ -138,6 +138,9 @@ impl MenuBar {
         let has_focus = ctx.input(|input| input.raw.focused);
         let change = self.panel.update(click, has_focus);
         self.follow_icon(ctx);
+        if self.panel.is_shown() || change.is_some() {
+            self.highlight_icon();
+        }
         let Some(visibility) = change else {
             return;
         };
@@ -173,6 +176,15 @@ impl MenuBar {
         let panes = interface.panes(ctx);
         let height = interface::height(&panes);
         self.glass.update(panes, height);
+    }
+
+    /// Highlights the icon while the window is visible, like the icons of macOS. A click and the
+    /// menu of the icon end the highlight, so this repeats it.
+    fn highlight_icon(&self) {
+        let item = self.icon.ns_status_item();
+        if let Some(button) = item.and_then(|item| item.button(self.main_thread)) {
+            button.highlight(self.panel.is_shown());
+        }
     }
 
     /// Moves the window if the icon moved, for example to another screen.

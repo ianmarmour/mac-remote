@@ -12,13 +12,13 @@ use crate::controller::{Command, PairingStep};
 /// The number of digits in a code.
 const DIGITS: u8 = 4;
 /// The width of the box around a digit.
-const BOX_WIDTH: f32 = 48.0;
+const BOX_WIDTH: f32 = 40.0;
 /// The height of the box around a digit.
-const BOX_HEIGHT: f32 = 60.0;
+const BOX_HEIGHT: f32 = 50.0;
 /// The distance between two boxes.
-const BOX_GAP: f32 = 12.0;
+const BOX_GAP: f32 = 10.0;
 /// The size of a digit.
-const DIGIT_SIZE: f32 = 30.0;
+const DIGIT_SIZE: f32 = 26.0;
 /// The width of the outline around the next box.
 const OUTLINE_WIDTH: f32 = 2.0;
 

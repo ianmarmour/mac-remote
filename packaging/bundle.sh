@@ -30,7 +30,8 @@ cp packaging/Info.plist "$contents/Info.plist"
 plutil -insert CFBundleShortVersionString -string "$version" "$contents/Info.plist"
 plutil -insert CFBundleVersion -string "$version" "$contents/Info.plist"
 
-# Apple silicon only runs signed code. This signature names no developer.
-codesign --force --sign - "$output/Mac Remote.app"
+# Apple silicon only runs signed code. This signature names no developer, but it restricts the
+# application like the one of a release.
+codesign --force --options runtime --sign - "$output/Mac Remote.app"
 codesign --verify --strict --verbose "$output/Mac Remote.app"
 ditto -c -k --keepParent "$output/Mac Remote.app" "$output/Mac-Remote.zip"

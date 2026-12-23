@@ -1,6 +1,6 @@
-<h1 align="center">
+<p align="center">
   <img src="docs/images/header.png" alt="Mac Remote - For Apple TV" width="100%">
-</h1>
+</p>
 
 <p align="center">
   <strong>Control your Apple TV from the Mac menu bar.</strong><br>
@@ -8,14 +8,15 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/choose-a-tv.jpg" alt="Choose a TV lists an Apple TV 4K discovered on the local network" width="49%">
+  <img src="docs/images/remote.jpg" alt="Connected Apple TV remote with clickpad, playback, power, and volume controls" width="49%">
+</p>
+
+<p align="center">
   <a href="https://mac-remote.app/#download">Downloads</a> ·
   <a href="#controls">Controls</a> ·
   <a href="https://mac-remote.app/#support">Support</a> ·
   <a href="https://mac-remote.app/#privacy">Privacy</a>
-</p>
-
-<p align="center">
-  <img src="docs/images/remote.jpg" alt="Mac Remote open in the menu bar with a connected Apple TV, clickpad, playback, power, and volume controls" width="512">
 </p>
 
 ## Get started

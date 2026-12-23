@@ -18,7 +18,7 @@ use mac_remote::{
 use objc2::{MainThreadOnly, rc::Retained};
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSScreen, NSTitlePosition,
-    NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode,
+    NSView, NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
 use tracing::{debug, info};
@@ -56,7 +56,7 @@ pub struct MenuBar {
     /// The icon.
     icon: TrayIcon,
     /// Marks the icon while the window is visible.
-    highlight: Retained<NSBox>,
+    highlight: Retained<NSView>,
     /// Receives clicks on the icon.
     clicks: Receiver<()>,
     /// Whether the window is visible.
@@ -211,20 +211,25 @@ impl MenuBar {
 
 /// Adds a mark to the icon that looks like the one on icons of macOS with an open menu. Since macOS 27,
 /// the button of the icon doesn't draw it for windows.
-fn highlight(icon: &TrayIcon, main_thread: MainThreadMarker) -> Option<Retained<NSBox>> {
+fn highlight(icon: &TrayIcon, main_thread: MainThreadMarker) -> Option<Retained<NSView>> {
     let button = icon.ns_status_item()?.button(main_thread)?;
     let frame = button.bounds();
-    let highlight = NSBox::initWithFrame(NSBox::alloc(main_thread), frame);
-    highlight.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
-    );
-    highlight.setBoxType(NSBoxType::Custom);
-    highlight.setTitlePosition(NSTitlePosition::NoTitle);
-    highlight.setBorderWidth(0.0);
-    highlight.setCornerRadius(frame.size.height / 2.0);
-    // This color follows the menu bar, which a translucent copy of it would not.
-    highlight.setFillColor(&NSColor::labelColor());
+    let capsule = NSBox::initWithFrame(NSBox::alloc(main_thread), frame);
+    capsule.setBoxType(NSBoxType::Custom);
+    capsule.setTitlePosition(NSTitlePosition::NoTitle);
+    capsule.setBorderWidth(0.0);
+    capsule.setCornerRadius(frame.size.height / 2.0);
+    capsule.setFillColor(&NSColor::labelColor());
+    // macOS doesn't draw a box that is translucent itself until its color changes.
+    let highlight = NSView::initWithFrame(NSView::alloc(main_thread), frame);
     highlight.setAlphaValue(HIGHLIGHT_OPACITY);
+    highlight.addSubview(&capsule);
+    for view in [&*highlight, &**capsule] {
+        view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+    }
     // The view that receives the clicks stays on top.
     button.addSubview_positioned_relativeTo(&highlight, NSWindowOrderingMode::Below, None);
     Some(highlight)

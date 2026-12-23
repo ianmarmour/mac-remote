@@ -1,6 +1,6 @@
 #!/bin/bash
 # Uses the packaged application like a user: it must find an advertised Apple TV, show and hide the
-# window from the menu bar, and hide the remote when another application comes to the front.
+# window from the menu bar, and keep the remote open when another application comes to the front.
 set -euo pipefail
 cd "$(dirname "$0")/../target/bundle"
 
@@ -80,7 +80,7 @@ for visibility in Shown Hidden Shown; do
 done
 quit
 
-echo "The remote of a paired Apple TV hides when another application comes to the front."
+echo "The remote of a paired Apple TV stays when another application comes to the front."
 cat >"$settings/settings.json" <<SETTINGS
 {
   "last_device": "$name",
@@ -98,8 +98,11 @@ launch
 click_icon
 expect "window changed" Shown
 sleep 1
-screencapture -x remote.png
 leave
-expect "window changed" Hidden
+expect "window changed" Shown
+click_icon
 sleep 1
-screencapture -x hidden.png
+expect "window changed" Shown
+screencapture -x remote.png
+click_icon
+expect "window changed" Hidden

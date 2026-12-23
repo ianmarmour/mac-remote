@@ -12,9 +12,7 @@ use companion::{
     fake::{FakeAppleTv, Received},
 };
 use mac_remote::{
-    controller::{
-        Access, AtLogin, Command, Controller, Link, PairingStep, Remote, Snapshot, Stage,
-    },
+    controller::{Access, Command, Controller, Link, PairingStep, Remote, Snapshot, Stage},
     settings::SettingsFile,
 };
 use tempfile::{TempDir, tempdir};
@@ -303,17 +301,14 @@ fn buttons_reach_the_device_quickly() {
 }
 
 #[test]
-fn the_controller_offers_to_open_at_login_until_the_user_decides() {
-    let (directory, device) = (tempdir().unwrap(), FakeAppleTv::start());
-    let controller = start(&directory, &device, PairingSupport::Available);
-    assert!(!wait_for_list(&controller, Access::Unpaired).offers_login);
+fn the_controller_remembers_a_decision_about_the_login() {
+    let directory = tempdir().unwrap();
+    let start = || Controller::start(settings(&directory), CLIENT_NAME.to_owned(), || {});
+    let controller = start();
+    assert!(!controller.snapshot().login_decided);
+    controller.send(Command::DecideLogin);
+    wait(&controller, |snapshot| snapshot.login_decided);
     drop(controller);
-    let controller = connect(&directory, &device);
-    assert!(controller.snapshot().offers_login);
-    controller.send(Command::SetAtLogin(AtLogin::StayClosed));
-    wait(&controller, |snapshot| !snapshot.offers_login);
-    drop(controller);
-    let controller = start(&directory, &device, PairingSupport::Available);
-    wait_for_remote(&controller, |remote| remote.power.is_some());
-    assert!(!controller.snapshot().offers_login);
+    // Knows it right away, before the application would ask again.
+    assert!(start().snapshot().login_decided);
 }

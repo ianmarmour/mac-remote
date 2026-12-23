@@ -37,17 +37,8 @@ pub enum Command {
     Touch(TouchPhase, TouchPoint),
     /// Replace the text of the focused text field.
     SetText(String),
-    /// Stop offering to open the application at login, because the user decided.
-    SetAtLogin(AtLogin),
-}
-
-/// What happens to the application at login.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AtLogin {
-    /// macOS opens it.
-    Open,
-    /// It stays closed until the user opens it.
-    StayClosed,
+    /// Remember that the user decided whether the application opens at login.
+    DecideLogin,
 }
 
 /// Everything the interface shows.
@@ -59,8 +50,8 @@ pub struct Snapshot {
     pub stage: Stage,
     /// A problem the user should know about.
     pub notice: Option<String>,
-    /// Whether to ask the user if the application should open at login.
-    pub offers_login: bool,
+    /// Whether the user decided if the application opens at login.
+    pub login_decided: bool,
 }
 
 /// An Apple TV on the network.
@@ -149,8 +140,8 @@ pub struct Controller {
 }
 
 impl Controller {
-    /// Starts the thread. `client_name` is how Apple TVs refer to this Mac, and `on_change` runs
-    /// after every new snapshot.
+    /// Loads the settings, and starts the thread. `client_name` is how Apple TVs refer to this Mac, and
+    /// `on_change` runs after every new snapshot.
     pub fn start(
         settings: SettingsFile,
         client_name: String,
@@ -160,13 +151,13 @@ impl Controller {
         let snapshot = SharedSnapshot::default();
         let inputs = sender.clone();
         let shared = Arc::clone(&snapshot);
-        thread::spawn(move || {
-            let publish = move |snapshot| {
-                *shared.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(snapshot);
-                on_change();
-            };
-            Machine::new(settings, client_name, sender, publish).run(&receiver);
-        });
+        let publish = move |snapshot| {
+            *shared.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(snapshot);
+            on_change();
+        };
+        let mut machine = Machine::new(settings, client_name, sender, publish);
+        machine.publish();
+        thread::spawn(move || machine.run(&receiver));
         Self { inputs, snapshot }
     }
 

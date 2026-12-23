@@ -28,6 +28,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - **R11**: Run on macOS 13 and later, on Apple silicon and Intel.
 - **R12**: Show and hide the remote with one click on an icon in the menu bar.
 - **R13**: Open on a Mac with the default security settings.
+- **R14**: Look like a part of macOS, and follow its settings for light and dark windows, Liquid Glass, contrast, and motion.
 
 ## In Scope
 
@@ -68,7 +69,7 @@ flowchart LR
 
 ### Frontend
 
-One 320 × 580 pt window built with `egui`. It shows exactly one of the three screens below, chosen by the connection state. All controls carry accessibility labels.
+One 320 × 680 pt window built with `egui`. It shows exactly one of the three screens below, chosen by the connection state. All controls carry accessibility labels.
 
 #### Menu Bar
 
@@ -76,31 +77,36 @@ The application has an icon in the menu bar and none in the Dock. A click shows 
 
 The window stays when another application takes the focus, so the remote remains at hand while something plays. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
 
+#### Glass
+
+The window is transparent. Its content floats over the desktop on separate pieces of glass, like the controls in the Control Center.
+
+macOS draws the glass. The interface reports the position, corner radius, and opacity of each piece after every frame, and the application moves an `NSGlassEffectView` there [[8]](#citations), under the surface that `egui` draws on. These views follow the Liquid Glass setting of the system and its setting to reduce transparency. Before macOS 26, an `NSVisualEffectView` blurs the desktop instead.
+
+The interface draws the text, the symbols, and the highlights. It takes light or dark colors from the system, outlines every control if the system increases the contrast, and skips animations if the system reduces motion. macOS announces these two changes only to unsafe code, so the application checks them once a second while the window is visible.
+
 #### Device List
 
-Shown when no Apple TV is selected. Selecting a paired device connects; selecting an unpaired one starts pairing. A device that restricts pairing to its own home is listed, disabled, with the tvOS setting to change.
+One piece of glass, shown when no Apple TV is selected. Selecting a paired device connects; selecting an unpaired one starts pairing. A device that restricts pairing to its own home is listed, disabled, with the tvOS setting to change.
 
 #### Pairing Prompt
 
-Four digit boxes that submit on the fourth digit. A wrong code restarts pair-setup, which makes the Apple TV show a new code.
+One piece of glass with four digit boxes, which submit on the fourth digit. A wrong code restarts pair-setup, which makes the Apple TV show a new code.
 
 #### Remote
 
 ```text
-┌──────────────────────────────┐
-│ ‹ Living Room           ●  ⏻ │  ‹ returns to the device list
-│                              │
-│        ╭────────────╮        │
-│        │     ⌃      │        │  ring: directions
-│        │ ‹   ( )  › │        │  centre: select
-│        │     ⌄      │        │  drag: swipe
-│        ╰────────────╯        │
-│     ( ‹ )   ( ▢ )   ( ⏯ )    │  back, home, play/pause
-│     ( − )   ( + )            │  volume
-│ ┌──────────────────────────┐ │
-│ │ Type on Apple TV         │ │  only while a text field is focused
-│ └──────────────────────────┘ │
-└──────────────────────────────┘
+( ● Living Room ›     ) ( ⏻ )   leads to the device list; sleep, wake up
+╭───────────────────────────╮
+│             ⌃             │   edges: directions
+│                           │
+│  ‹        (     )       › │   center: select
+│                           │
+│             ⌄             │   drag: swipe
+╰───────────────────────────╯
+( ⏯ )      (   ‹   )      ( ▢ )   play/pause, back, home
+(  −                     +  )   volume
+( Type on Apple TV          )   only while a text field is focused
 ```
 
 | Key | Control |
@@ -112,7 +118,7 @@ Four digit boxes that submit on the fourth digit. A wrong code restarts pair-set
 | Space | Play/pause |
 | `-`, `=` | Volume down, up |
 
-The text field takes keyboard focus when it appears, and keys go to it instead until Return or Escape gives them back. A pointer that moves more than 8 pt starts a swipe. One that stays still for 250 ms starts a hold, and one released earlier is a click. A swipe starts in the center of the touch surface, so it has the same room in every direction. Losing window focus releases every held button.
+The text field fades in and out. It takes keyboard focus when it appears, and keys go to it instead until Return or Escape gives them back. A pointer that moves more than 8 pt starts a swipe. One that stays still for 250 ms starts a hold, and one released earlier is a click. A swipe starts in the center of the touch surface, so it has the same room in every direction. Losing window focus releases every held button.
 
 ### Backend
 
@@ -173,7 +179,7 @@ A version tag starts a workflow that builds the bundle for Apple silicon and Int
 
 - **Media Remote Protocol over AirPlay 2**: adds now-playing metadata, but needs an RTSP control channel, a protobuf data channel, and a second pairing for the same buttons.
 - **Bundling `pyatv`**: complete and proven, but ships a Python runtime inside a Rust application. It is used as the reference and the interoperability peer instead.
-- **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests. Only the menu bar uses AppKit, through calls that need no `unsafe`.
+- **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests. Only the menu bar and the glass use AppKit, through calls that need no `unsafe`.
 - **Now Playing in Control Center**: `MPRemoteCommandCenter` carries playback commands to an application that plays something [[6]](#citations), but no arrows, selection, or text.
 - **`srp` crate**: version 0.6.0 computes the client proof as `H(A | B | K)` [[3]](#citations), which HAP rejects because it omits the group, user name, and salt.
 - **Keychain**: development builds have an ad-hoc signature that changes every time, so macOS would ask for the login password after each of them.
@@ -289,3 +295,4 @@ Every message has an identifier `_i`, a type `_t` (1 event, 2 request, 3 respons
 5. [Apple TN3179: Understanding local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
 6. [Apple developer documentation: `MPRemoteCommandCenter`](https://developer.apple.com/documentation/mediaplayer/mpremotecommandcenter)
 7. [Apple developer documentation: Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+8. [Apple developer documentation: `NSGlassEffectView`](https://developer.apple.com/documentation/appkit/nsglasseffectview)

@@ -73,13 +73,14 @@ Restrict the `mac-app-store` GitHub environment to the `main` branch. Set its `A
 | Secret | Content |
 | --- | --- |
 | `MAC_APP_CERTIFICATE` | Apple Distribution identity with its private key, exported as a Base64-encoded `.p12` |
+| `MAC_APP_PROFILE` | Base64-encoded Mac App Store Connect `.provisionprofile` matching the bundle ID and Apple Distribution certificate |
 | `MAC_INSTALLER_CERTIFICATE` | Mac Installer Distribution identity with its private key, exported as a Base64-encoded `.p12` |
 | `MAC_CERTIFICATE_PASSWORD` | Shared export password for these two files |
 | `APP_STORE_KEY` | Contents of the App Store Connect Developer team key's `.p8` file |
 | `APP_STORE_KEY_ID` | Key ID |
 | `APP_STORE_ISSUER_ID` | Issuer ID |
 
-The last three secrets are only used for validation and upload. Keep all credentials outside the checkout. This build uses only [unrestricted sandbox entitlements](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles). TestFlight would also require a provisioning profile.
+The last three secrets are only used for validation and upload. Keep all credentials outside the checkout. Renew the distribution profile with the app certificate so builds remain eligible for [TestFlight](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles).
 
 ## Dependencies
 

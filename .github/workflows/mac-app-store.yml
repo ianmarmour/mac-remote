@@ -66,6 +66,7 @@ jobs:
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           MAC_APP_CERTIFICATE: ${{ secrets.MAC_APP_CERTIFICATE }}
+          MAC_APP_PROFILE: ${{ secrets.MAC_APP_PROFILE }}
           MAC_INSTALLER_CERTIFICATE: ${{ secrets.MAC_INSTALLER_CERTIFICATE }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

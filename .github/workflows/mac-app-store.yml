@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: What to do with the signed installer
+        description: Package for private testing, validate with Apple, or upload a build
         type: choice
         options: [package, validate, upload]
         default: package
@@ -25,6 +25,11 @@ jobs:
     outputs:
       artifact: ${{ steps.name.outputs.artifact }}
     steps:
+      - name: Keep App Store packages out of public artifacts
+        if: inputs.action == 'package' && !github.event.repository.private
+        run: |
+          echo "::error::Package downloads require a private repository. Choose validate or upload."
+          exit 1
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
@@ -70,6 +75,7 @@ jobs:
           MAC_INSTALLER_CERTIFICATE: ${{ secrets.MAC_INSTALLER_CERTIFICATE }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: inputs.action == 'package' && github.event.repository.private
         with:
           name: Mac-Remote-${{ github.run_number }}.${{ github.run_attempt }}
           path: target/bundle/Mac-Remote.pkg

@@ -1,61 +1,195 @@
 name: Release
+run-name: ${{ github.event_name == 'push' && format('Request {0}', github.ref_name) || inputs.tag || 'Prepare signed ZIP' }}
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish (leave blank to build a signed ZIP only)
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 defaults:
   run:
-    # Fails a step when any command of a pipeline fails.
     shell: bash
 
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
+  GH_REPO: ${{ github.repository }}
 
 jobs:
-  publish:
-    name: Publish
-    runs-on: macos-latest
-    timeout-minutes: 60
+  # Signing environments only allow main. Never give a tag checkout access to the keys.
+  request:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
     permissions:
-      contents: write
+      actions: write
+      contents: read
+    steps:
+      - run: gh workflow run release.yml --ref main -f tag="$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-      - name: Check that the tag names the version
-        run: '[ "$GITHUB_REF_NAME" = "v$(cargo pkgid --package mac-remote | sed "s/.*[#@]//")" ]'
-      - name: Check that the secrets for signing exist
-        run: '[ "$ARE_SET" = true ]'
-        env:
-          ARE_SET: >-
-            ${{ secrets.SIGNING_CERTIFICATE != '' && secrets.SIGNING_CERTIFICATE_PASSWORD != ''
-            && secrets.NOTARY_KEY != '' && secrets.NOTARY_KEY_ID != ''
-            && secrets.NOTARY_ISSUER_ID != '' }}
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           cache: build
-      - run: packaging/bundle.sh
-      # The certificate arrives only now, so that no dependency can use it while it is compiled.
-      - run: packaging/import-certificate.sh
+      - name: Check the version and any requested tag against main
+        id: version
         env:
-          SIGNING_CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
-          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
-      - name: Store the key for the notary service
-        run: (umask 077 && printf '%s' "$NOTARY_KEY" >"$RUNNER_TEMP/notary.p8")
-        env:
-          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
-      - run: packaging/sign.sh
-        env:
-          NOTARY_KEY_FILE: ${{ runner.temp }}/notary.p8
-          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
-      - run: packaging/smoke-test.sh
-      - name: Publish the release with the notes from the tag
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" target/bundle/Mac-Remote.zip \
-            --verify-tag --title "Mac Remote ${GITHUB_REF_NAME#v}" --notes-from-tag
+          version=$(cargo pkgid --locked --package mac-remote | sed 's/.*[#@]//')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ -n "$TAG" ]]; then
+            test "$TAG" = "v$version"
+            test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: packaging/bundle.sh
+      - id: bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: build-${{ github.run_attempt }}
+          path: target/bundle/Mac-Remote.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 10
+    environment: developer-id
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.signed.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - run: packaging/fetch-bundle.sh "${{ needs.build.outputs.artifact }}"
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Sign both architectures with Developer ID
+        run: packaging/sign.sh
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          SIGNING_CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+      - id: signed
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: signed-${{ github.run_attempt }}
+          path: target/bundle/Mac-Remote.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  notarize:
+    needs: sign
+    runs-on: macos-latest
+    timeout-minutes: 45
+    environment: mac-app-store
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.stapled.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - run: packaging/fetch-bundle.sh "${{ needs.sign.outputs.artifact }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Verify the signing team, notarize and staple
+        run: packaging/notarize.sh
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APP_STORE_KEY: ${{ secrets.APP_STORE_KEY }}
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+      - id: stapled
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: stapled-${{ github.run_attempt }}
+          path: target/bundle/Mac-Remote.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    needs: [build, notarize]
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.release.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - run: packaging/fetch-bundle.sh "${{ needs.notarize.outputs.artifact }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Check the final download
+        working-directory: target/bundle
+        run: |
+          app="Mac Remote.app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${{ needs.build.outputs.version }}"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/mac-remote"
+          codesign --verify --strict --all-architectures --verbose "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose "$app"
+          shasum -a 256 Mac-Remote.zip > Mac-Remote.zip.sha256
+      - run: packaging/smoke-test.sh
+      - run: cd target/bundle && shasum -a 256 -c Mac-Remote.zip.sha256
+      - id: release
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Mac-Remote-${{ needs.build.outputs.version }}-verified-${{ github.run_attempt }}
+          path: |
+            target/bundle/Mac-Remote.zip
+            target/bundle/Mac-Remote.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: inputs.tag != ''
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publish the verified ZIP for the matching tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ARTIFACT: ${{ needs.verify.outputs.artifact }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > download.zip
+          unzip download.zip
+          sha256sum -c Mac-Remote.zip.sha256
+          gh release create "$TAG" Mac-Remote.zip Mac-Remote.zip.sha256 \
+            --verify-tag --title "Mac Remote ${TAG#v}" --notes-from-tag

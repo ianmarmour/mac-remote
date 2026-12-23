@@ -1,26 +1,35 @@
 #!/bin/bash
-# Signs the packaged application with a Developer ID, lets Apple notarize it, and packs it again.
-# NOTARY_KEY_FILE, NOTARY_KEY_ID, and NOTARY_ISSUER_ID name a team key for App Store Connect.
+# Sign the universal app on a fresh runner that never compiles or runs the app.
 set -euo pipefail
 cd "$(dirname "$0")/../target/bundle"
+: "${SIGNING_CERTIFICATE:?}" "${SIGNING_CERTIFICATE_PASSWORD:?}" "${RUNNER_TEMP:?}"
+[[ $APPLE_TEAM_ID =~ ^[A-Z0-9]{10}$ ]]
+app="Mac Remote.app"
+codesign --verify --all-architectures --strict "$app"
+test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = io.github.ianmarmour.mac-remote
 
-application="Mac Remote.app"
-archive=Mac-Remote.zip
-credentials=(--key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
-
-codesign --force --options runtime --timestamp --sign "Developer ID Application" "$application"
-codesign --verify --strict --verbose "$application"
-ditto -c -k --keepParent "$application" "$archive"
-
-result=$(xcrun notarytool submit "$archive" "${credentials[@]}" --wait --timeout 30m --output-format plist)
-status=$(plutil -extract status raw - <<<"$result")
-if [ "$status" != Accepted ]; then
-  echo "Apple's answer: $status"
-  xcrun notarytool log "$(plutil -extract id raw - <<<"$result")" "${credentials[@]}"
-  exit 1
-fi
-
-# Attaches Apple's answer, so that the application also opens without a network connection.
-xcrun stapler staple "$application"
-spctl --assess --type execute --verbose "$application"
-ditto -c -k --keepParent "$application" "$archive"
+umask 077
+work=$(mktemp -d "$RUNNER_TEMP/developer-id.XXXXXXXX")
+keychain="$work/signing.keychain-db"
+cleanup() {
+  security delete-keychain "$keychain" >/dev/null 2>&1 || true
+  rm -f "$work/certificate.p12"
+  rmdir "$work"
+}
+trap cleanup EXIT
+password=$(uuidgen)
+printf '%s' "$SIGNING_CERTIFICATE" | base64 --decode > "$work/certificate.p12"
+unset SIGNING_CERTIFICATE
+security create-keychain -p "$password" "$keychain"
+security set-keychain-settings "$keychain"
+security unlock-keychain -p "$password" "$keychain"
+security import "$work/certificate.p12" -k "$keychain" -P "$SIGNING_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+unset SIGNING_CERTIFICATE_PASSWORD
+rm -f "$work/certificate.p12"
+security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+identity=$(security find-identity -v -p codesigning "$keychain" |
+  grep -E "\"Developer ID Application: .* \\($APPLE_TEAM_ID\\)\"$" | awk '{print $2}')
+[[ $identity =~ ^[A-Fa-f0-9]{40}$ ]]
+codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$identity" "$app"
+codesign --verify --all-architectures --strict --verbose "$app"
+ditto -c -k --keepParent "$app" Mac-Remote.zip

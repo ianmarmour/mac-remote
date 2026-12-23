@@ -7,7 +7,7 @@ use std::{
 
 use eframe::egui::{Context, Rect, ViewportBuilder, ViewportCommand, pos2, vec2};
 use mac_remote::{
-    controller::{Command, Controller},
+    controller::{AtLogin, Command, Controller},
     interface::Interface,
     panel::{self, Click, Visibility},
 };
@@ -16,7 +16,7 @@ use objc2_app_kit::{NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavio
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
 use tracing::{debug, info};
 
-use crate::{APP_NAME, click::Report, glass::GlassLayer, status_icon::StatusIcon};
+use crate::{APP_NAME, click::Report, glass::GlassLayer, login, status_icon::StatusIcon};
 
 /// How often to look for changes to the system settings while the window is visible.
 const SETTINGS_INTERVAL: Duration = Duration::from_secs(1);
@@ -71,10 +71,16 @@ impl MenuBar {
         if let Some(place) = end_of_menu_bar(main_thread) {
             move_window(&window, place, main_thread);
         }
+        let visibility = if login::is_opening() {
+            info!("opened at login");
+            Visibility::Hidden
+        } else {
+            // Shows the user where the application is.
+            Visibility::Shown
+        };
         Ok(Self {
             icon,
-            // Shows the user where the application is.
-            visibility: Visibility::Shown,
+            visibility,
             is_open: true,
             glass: GlassLayer::new(window.clone(), main_thread),
             window,
@@ -107,9 +113,15 @@ impl MenuBar {
             }
             self.visibility = follow(self.visibility, click);
         }
+        for choice in self.icon.login_choices() {
+            self.set_login(choice);
+            controller.send(Command::SetAtLogin(choice));
+        }
         self.icon.show(self.visibility);
         if self.visibility == Visibility::Shown && !self.is_open {
             self.is_open = true;
+            // The user may have changed it in the system settings.
+            self.icon.show_login(login::is_enabled());
             controller.send(Command::Resume);
             NSApplication::sharedApplication(self.main_thread).unhide(None);
             ctx.send_viewport_cmd(ViewportCommand::Visible(true));
@@ -128,6 +140,12 @@ impl MenuBar {
             // Returns the keyboard to the application that had it before.
             NSApplication::sharedApplication(self.main_thread).hide(None);
         }
+    }
+
+    /// Lets macOS open the application at login, or not.
+    pub fn set_login(&self, choice: AtLogin) {
+        login::set(choice);
+        self.icon.show_login(login::is_enabled());
     }
 
     /// Lets the interface follow the settings of the system.

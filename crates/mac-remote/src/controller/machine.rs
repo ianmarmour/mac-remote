@@ -346,6 +346,7 @@ impl<F: Fn(Snapshot)> Machine<F> {
             Command::Leave => self.leave(),
             Command::Suspend => self.suspend(),
             Command::Resume => self.resume(),
+            Command::SetAtLogin(_) => self.end_offer(),
             Command::Button(button, state) => {
                 self.exchange(|session| session.button(button, state));
             }
@@ -616,6 +617,14 @@ impl<F: Fn(Snapshot)> Machine<F> {
         }
     }
 
+    /// Remembers that the user decided whether the application opens at login. macOS knows the answer.
+    fn end_offer(&mut self) {
+        if !self.settings.login_decided {
+            self.settings.login_decided = true;
+            self.save();
+        }
+    }
+
     /// Stores the settings.
     fn save(&mut self) {
         if let Err(error) = self.file.save(&self.settings) {
@@ -665,7 +674,11 @@ impl<F: Fn(Snapshot)> Machine<F> {
                 text: target.text.clone(),
             }),
         };
+        // The offer can wait until the user knows that the application works.
+        let is_connected =
+            matches!(&stage, Stage::Controlling(remote) if remote.link == Link::Connected);
         Snapshot {
+            offers_login: is_connected && !self.settings.login_decided,
             devices: self
                 .devices
                 .values()

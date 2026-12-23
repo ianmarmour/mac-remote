@@ -37,6 +37,17 @@ pub enum Command {
     Touch(TouchPhase, TouchPoint),
     /// Replace the text of the focused text field.
     SetText(String),
+    /// Stop offering to open the application at login, because the user decided.
+    SetAtLogin(AtLogin),
+}
+
+/// What happens to the application at login.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtLogin {
+    /// macOS opens it.
+    Open,
+    /// It stays closed until the user opens it.
+    StayClosed,
 }
 
 /// Everything the interface shows.
@@ -48,6 +59,8 @@ pub struct Snapshot {
     pub stage: Stage,
     /// A problem the user should know about.
     pub notice: Option<String>,
+    /// Whether to ask the user if the application should open at login.
+    pub offers_login: bool,
 }
 
 /// An Apple TV on the network.

@@ -23,6 +23,7 @@ objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-foundation.workspace = true
 objc2-quartz-core.workspace = true
+objc2-service-management.workspace = true
 tray-icon.workspace = true
 
 # Lets the application run on a Linux development machine.

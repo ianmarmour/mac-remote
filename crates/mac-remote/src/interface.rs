@@ -5,6 +5,7 @@ mod devices;
 mod glass;
 mod icons;
 mod keys;
+mod offer;
 mod pairing;
 mod remote;
 mod spring;
@@ -13,6 +14,7 @@ mod widgets;
 
 use std::time::{Duration, Instant};
 
+use companion::TextFocus;
 use eframe::egui::{Align, CentralPanel, Context, Frame, Layout, Margin, RichText, Ui};
 use tracing::info;
 
@@ -139,6 +141,9 @@ impl Interface {
             }
             Stage::Controlling(remote) => {
                 self.remote.show(ui, remote, commands);
+                // A text field or a notice needs the place more.
+                let has_place = remote.text == TextFocus::Unfocused && snapshot.notice.is_none();
+                offer::show(ui, snapshot.offers_login && has_place, commands);
                 if snapshot.notice.is_some() {
                     glass::card(ui, "notice", |ui| show_notice(ui, snapshot));
                 }
@@ -156,12 +161,12 @@ fn show_notice(ui: &mut Ui, snapshot: &Snapshot) {
 
 #[cfg(test)]
 mod tests {
-    use companion::{Button, ButtonState, PowerState, TextFocus, TouchPhase, TouchPoint};
+    use companion::{Button, ButtonState, PowerState, TouchPhase, TouchPoint};
     use eframe::egui::{Event, Key, Modifiers, Pos2, Rangef, Rect, pos2, vec2};
     use egui_kittest::{Harness, kittest::Queryable};
 
     use super::*;
-    use crate::controller::{Access, Link, ListedDevice, PairingStep, Remote};
+    use crate::controller::{Access, AtLogin, Link, ListedDevice, PairingStep, Remote};
 
     /// The time between two frames, in seconds.
     const FRAME_TIME: f32 = 0.05;
@@ -549,6 +554,26 @@ mod tests {
             assert_eq!(opacity(0) > 0.0, fades, "{motion:?}");
             assert_eq!(opacity(100) > 0.0, fades, "{motion:?}");
             assert_eq!(opacity(400), 0.0);
+        }
+    }
+
+    #[test]
+    fn the_offer_to_open_at_login_takes_one_answer() {
+        let answers = [
+            ("Open at Login", AtLogin::Open),
+            ("Don't Open at Login", AtLogin::StayClosed),
+        ];
+        for (label, choice) in answers {
+            let mut window = Window::remote(|_| {});
+            let height = window.height();
+            window.update(|snapshot| snapshot.offers_login = true);
+            assert!(window.height() > height);
+            window.click(label);
+            assert_eq!(window.commands(), [Command::SetAtLogin(choice)]);
+            window.update(|snapshot| snapshot.offers_login = false);
+            window.settle();
+            assert!(!window.shows(label));
+            assert_eq!(window.height(), height);
         }
     }
 

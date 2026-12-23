@@ -107,7 +107,7 @@ fn show_notice(ui: &mut Ui, snapshot: &Snapshot) {
 #[cfg(test)]
 mod tests {
     use companion::{Button, ButtonState, PowerState, TextFocus, TouchPhase, TouchPoint};
-    use eframe::egui::{Event, Key, Modifiers, Pos2, vec2};
+    use eframe::egui::{Event, Key, Modifiers, Pos2, Rangef, Rect, vec2};
     use egui_kittest::{Harness, kittest::Queryable};
 
     use super::*;
@@ -116,7 +116,7 @@ mod tests {
     /// The time between two frames, in seconds.
     const FRAME_TIME: f32 = 0.05;
     /// The number of frames that lets the interface settle.
-    const SETTLE_FRAMES: usize = 3;
+    const SETTLE_FRAMES: usize = 6;
     /// The number of frames after which `egui` no longer considers a press a click.
     const LONG_HOLD_FRAMES: usize = 30;
 
@@ -128,12 +128,15 @@ mod tests {
         snapshot: Snapshot,
         /// What the user asked for.
         commands: Vec<Command>,
+        /// The glass under the last frame.
+        panes: Vec<Pane>,
     }
 
     impl eframe::App for TestApp {
         fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
             self.commands
                 .extend(self.interface.show(ui, &self.snapshot));
+            self.panes = self.interface.panes(ui.ctx());
         }
     }
 
@@ -154,6 +157,7 @@ mod tests {
                             ..Snapshot::default()
                         },
                         commands: Vec::new(),
+                        panes: Vec::new(),
                     }),
             );
             window.settle();
@@ -210,6 +214,18 @@ mod tests {
         /// Types text into the focused text field.
         fn type_text(&mut self, text: &str) {
             self.0.event(Event::Text(text.to_owned()));
+            self.settle();
+        }
+
+        /// Returns the glass under the last frame.
+        fn panes(&self) -> &[Pane] {
+            &self.0.state().panes
+        }
+
+        /// Changes how the system wants the window to look.
+        fn follow(&mut self, appearance: Appearance) {
+            let ctx = self.0.ctx.clone();
+            self.0.state_mut().interface.follow(&ctx, appearance);
             self.settle();
         }
 
@@ -366,6 +382,76 @@ mod tests {
 
         window.update_remote(|remote| remote.text = TextFocus::Unfocused);
         assert!(!window.shows("Type on Apple TV"));
+    }
+
+    #[test]
+    fn the_glass_has_the_same_width_in_every_row() {
+        let window = Window::remote(|remote| {
+            remote.text = TextFocus::Focused("Ted".to_owned());
+        });
+        let mut rows: Vec<(f32, Rect)> = Vec::new();
+        for pane in window.panes() {
+            let center = pane.rect.center().y;
+            match rows.iter_mut().find(|(row, _)| *row == center) {
+                Some((_, rect)) => *rect |= pane.rect,
+                None => rows.push((center, pane.rect)),
+            }
+        }
+        // The name, the clickpad, the buttons, the volume, and the text field.
+        assert_eq!(rows.len(), 5);
+        let margin = f32::from(theme::MARGIN);
+        for (_, rect) in rows {
+            assert_eq!(rect.x_range(), Rangef::new(margin, WINDOW_SIZE[0] - margin));
+        }
+    }
+
+    #[test]
+    fn the_text_field_fades_in_and_out() {
+        let mut window = Window::remote(|_| {});
+        let count = window.panes().len();
+        let text = TextFocus::Focused("Ted".to_owned());
+        for (motion, fades) in [(Motion::Full, true), (Motion::Reduced, false)] {
+            window.follow(Appearance {
+                motion,
+                ..Appearance::default()
+            });
+            for focus in [text.clone(), TextFocus::Unfocused] {
+                let is_shown = focus != TextFocus::Unfocused;
+                if let Stage::Controlling(remote) = &mut window.0.state_mut().snapshot.stage {
+                    remote.text = focus;
+                }
+                window.0.run_steps(2);
+                let is_fading = window
+                    .panes()
+                    .iter()
+                    .any(|pane| (0.01..0.99).contains(&pane.opacity));
+                assert_eq!(is_fading, fades, "{motion:?} {is_shown}");
+                window.settle();
+                assert_eq!(window.panes().len(), count + usize::from(is_shown));
+                assert!(window.panes().iter().all(|pane| pane.opacity == 1.0));
+            }
+        }
+    }
+
+    #[test]
+    fn increased_contrast_outlines_controls() {
+        let mut window = Window::remote(|_| {});
+        let outline = |window: &Window| {
+            window
+                .0
+                .ctx
+                .global_style()
+                .visuals
+                .widgets
+                .inactive
+                .bg_stroke
+        };
+        assert!(outline(&window).is_empty());
+        window.follow(Appearance {
+            contrast: Contrast::Increased,
+            ..Appearance::default()
+        });
+        assert!(!outline(&window).is_empty());
     }
 
     #[test]

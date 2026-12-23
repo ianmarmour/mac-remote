@@ -7,9 +7,7 @@ Controls the Apple TVs on the local network from the menu bar of a Mac.
 ## Installation
 
 1. Download `Mac-Remote.zip` from the [latest release](https://github.com/ianmarmour/mac-remote/releases/latest), open it, and move Mac Remote to the Applications folder.
-2. Open Mac Remote. macOS blocks it the first time, because Apple has not notarized it.
-3. In System Settings › Privacy & Security, click Open Anyway.
-4. When macOS asks, allow Mac Remote to find devices on the local network.
+2. Open Mac Remote, and allow it to find devices on the local network when macOS asks.
 
 It needs macOS 13 or later, and an Apple TV HD or Apple TV 4K.
 
@@ -54,7 +52,15 @@ Build the application bundle:
 packaging/bundle.sh
 ```
 
-Pushing a tag such as `v1.2.3` that matches the version publishes a release, with the message of the tag as its notes.
+Pushing a tag such as `v1.2.3` that matches the version publishes a release, with the message of the tag as its notes. The release is signed and notarized, which needs a membership in the Apple Developer Program and these secrets in the repository:
+
+| Secret | Content |
+| --- | --- |
+| `SIGNING_CERTIFICATE` | Developer ID Application certificate with its private key, as a `.p12` file in Base64 |
+| `SIGNING_CERTIFICATE_PASSWORD` | Password of the `.p12` file |
+| `NOTARY_KEY` | Content of the `.p8` file of an App Store Connect team key with the Developer role |
+| `NOTARY_KEY_ID` | ID of the team key |
+| `NOTARY_ISSUER_ID` | Issuer ID of the team keys |
 
 ## Dependencies
 

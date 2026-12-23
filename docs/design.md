@@ -27,12 +27,13 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - **R10**: Send no traffic outside the local network.
 - **R11**: Run on macOS 13 and later, on Apple silicon and Intel.
 - **R12**: Show and hide the remote with one click on an icon in the menu bar.
+- **R13**: Open on a Mac with the default security settings.
 
 ## In Scope
 
 - Discovery, pairing, and control of Apple TVs on the same local network.
 - Several paired Apple TVs, controlled one at a time.
-- An application bundle, published as a GitHub release.
+- An application bundle, signed, notarized, and published as a GitHub release.
 
 ## Out of Scope
 
@@ -41,7 +42,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - Now-playing artwork and metadata, which need a second protocol (AirPlay 2) and a second pairing.
 - Apple TV (3rd generation) and earlier, HomePods, and televisions with AirPlay built in.
 - The media keys and the Now Playing controls of macOS, which only carry playback commands to the application that plays.
-- Notarization and Mac App Store distribution, which need a paid developer account.
+- Mac App Store distribution, which needs a sandbox and a review by Apple.
 
 ## Design
 
@@ -164,6 +165,10 @@ Reconnection retries after 1, 2, 4, 8, and then every 15 seconds. After 15 idle 
 
 One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0600`, holds the credentials and is replaced atomically on change. A damaged file is renamed instead of overwritten. The [appendix](#settings-schema) has the schema. Devices are keyed by Bonjour name, the only advertised identifier that does not rotate [[1]](#citations). Renaming an Apple TV therefore requires pairing again.
 
+#### Release
+
+A version tag starts a workflow that builds the bundle for Apple silicon and Intel, signs it with a Developer ID and the hardened runtime, and sends it to the notary service of Apple [[7]](#citations). The answer is attached to the bundle, so that it also opens without a network connection. The workflow publishes the bundle only if macOS accepts it and it passes the smoke test. Other builds get an ad-hoc signature with the same runtime restrictions.
+
 ### Alternatives Considered
 
 - **Media Remote Protocol over AirPlay 2**: adds now-playing metadata, but needs an RTSP control channel, a protobuf data channel, and a second pairing for the same buttons.
@@ -171,7 +176,7 @@ One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0
 - **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests. Only the menu bar uses AppKit, through calls that need no `unsafe`.
 - **Now Playing in Control Center**: `MPRemoteCommandCenter` carries playback commands to an application that plays something [[6]](#citations), but no arrows, selection, or text.
 - **`srp` crate**: version 0.6.0 computes the client proof as `H(A | B | K)` [[3]](#citations), which HAP rejects because it omits the group, user name, and salt.
-- **Keychain**: an ad-hoc signature changes on every build, so macOS would ask for the login password after every update.
+- **Keychain**: development builds have an ad-hoc signature that changes every time, so macOS would ask for the login password after each of them.
 
 ## Security
 
@@ -179,6 +184,7 @@ One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0
 - Each connection derives new ChaCha20-Poly1305 keys from an X25519 exchange signed with the Ed25519 keys from pairing. A device that fails verification receives no commands.
 - `settings.json` holds the private keys. **Risk**: any process running as the user can read it and control the paired Apple TVs. Mode `0600` keeps other users out, and removing the Mac under Settings › Remotes and Devices on the Apple TV revokes the key.
 - Codes, keys, and typed text are never logged. The log accepts messages only from the application and the protocol library, not from the window toolkit.
+- The signing certificate and the key for the notary service are secrets of the repository. The workflow reads them only after it compiled all dependencies. **Risk**: whoever can push a tag can sign a release. Apple can revoke the certificate and the notarization.
 - Decoders bound every length and nesting depth, because the network is untrusted.
 - macOS 15 and later ask for local network access on first launch [[5]](#citations). Denial leaves the device list empty, so the empty state names the setting.
 
@@ -193,6 +199,7 @@ One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0
 | Integration | Time from command to receipt over loopback | R9 |
 | Interoperability, manual | Application against the `pyatv` fake device, found over mDNS | R1–R8 |
 | Smoke | On an Apple silicon macOS runner, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and stays when the focus changes; Intel is built, not run | R1, R11, R12 |
+| Release | The signed bundle passes the assessment of macOS and the smoke test before it is published | R11, R13 |
 | Review | Only discovery and the session open sockets | R10 |
 
 Load testing does not apply: one user drives one connection.
@@ -209,7 +216,7 @@ The application reports no telemetry (R10). It logs the measurements below to `~
 
 ## Open Questions
 
-- Does every tvOS version behave as the reference documents? The design is verified against a fake device, not Apple hardware.
+- Does every tvOS version behave as the reference documents? The design is verified against fake devices and one Apple TV, but the volume only against fake devices.
 - Which tvOS version first accepts this pairing? The reference does not state one.
 - Does tvOS limit how long an idle Companion Link connection stays open?
 
@@ -281,3 +288,4 @@ Every message has an identifier `_i`, a type `_t` (1 event, 2 request, 3 respons
 4. [RFC 5054: Using the Secure Remote Password Protocol for TLS Authentication](https://www.rfc-editor.org/rfc/rfc5054)
 5. [Apple TN3179: Understanding local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
 6. [Apple developer documentation: `MPRemoteCommandCenter`](https://developer.apple.com/documentation/mediaplayer/mpremotecommandcenter)
+7. [Apple developer documentation: Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)

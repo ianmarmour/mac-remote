@@ -16,7 +16,7 @@ use crate::{
     connection::Connection,
     crypto::KEY_LENGTH,
     error::Result,
-    frame::{FrameType, FrameWriter},
+    frame::{FrameReader, FrameType, FrameWriter},
     opack::Dictionary,
 };
 
@@ -79,6 +79,8 @@ struct Client {
 
 /// An authenticated connection.
 struct OpenConnection {
+    /// The client's address, which tells connections apart.
+    peer: SocketAddr,
     /// Closes the connection.
     stream: TcpStream,
     /// Sends messages to the client.
@@ -150,6 +152,11 @@ impl FakeAppleTv {
         self.wait(|state| (state.received.len() >= count).then(|| state.received.clone()))
     }
 
+    /// Waits until `count` clients are connected.
+    pub fn wait_for_connections(&self, count: usize) {
+        self.wait(|state| (state.connections.len() == count).then_some(()));
+    }
+
     /// Waits until the focused text field contains `text`.
     pub fn wait_for_text(&self, text: &str) {
         self.wait(|state| (state.text.as_deref() == Some(text)).then_some(()));
@@ -204,15 +211,28 @@ fn serve(stream: TcpStream, state: &Mutex<State>) -> Result<()> {
     handshake::run(&mut connection, state)?;
     let Connection {
         socket,
-        mut reader,
+        reader,
         writer,
     } = connection;
     socket.0.set_read_timeout(None)?;
+    let peer = socket.0.peer_addr()?;
     lock(state).connections.push(OpenConnection {
+        peer,
         stream: socket.0.try_clone()?,
         writer,
     });
-    let peer = socket.0.peer_addr()?;
+    let result = answer(reader, peer, state);
+    let connections = &mut lock(state).connections;
+    connections.retain(|connection| connection.peer != peer);
+    result
+}
+
+/// Answers a client until it closes the connection.
+fn answer(
+    mut reader: FrameReader<TcpStream>,
+    peer: SocketAddr,
+    state: &Mutex<State>,
+) -> Result<()> {
     while let Ok((FrameType::Message, message)) = reader.read() {
         let mut state = lock(state);
         if state.responsiveness == Responsiveness::Responsive {

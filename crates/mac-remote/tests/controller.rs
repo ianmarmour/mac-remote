@@ -34,13 +34,18 @@ fn settings(directory: &TempDir) -> SettingsFile {
 /// Starts a controller that found a device.
 fn start(directory: &TempDir, device: &FakeAppleTv, pairing: PairingSupport) -> Controller {
     let controller = Controller::start(settings(directory), CLIENT_NAME.to_owned(), || {});
+    discover(&controller, device, pairing);
+    controller
+}
+
+/// Lets a controller find a device.
+fn discover(controller: &Controller, device: &FakeAppleTv, pairing: PairingSupport) {
     controller.discover(DiscoveryEvent::Found(Device {
         name: DEVICE_NAME.into(),
         model: "Apple TV",
         addresses: vec![device.address()],
         pairing,
     }));
-    controller
 }
 
 /// Waits until the controller publishes a snapshot that meets a condition.
@@ -176,6 +181,28 @@ fn a_lost_connection_is_restored_without_replaying_commands() {
     device.disconnect();
     wait_for_remote(&controller, |remote| remote.link == Link::Reconnecting);
     controller.send(Command::Button(Button::Select, ButtonState::Pressed));
+    wait_for_remote(&controller, |remote| remote.link == Link::Connected);
+    controller.send(Command::Button(Button::Back, ButtonState::Pressed));
+    assert_eq!(device.received(1), [Received::Button(5, 1)]);
+}
+
+#[test]
+fn a_suspended_connection_opens_only_on_request() {
+    let (directory, device) = (tempdir().unwrap(), FakeAppleTv::start());
+    let controller = connect(&directory, &device);
+    controller.send(Command::Suspend);
+    wait_for_remote(&controller, |remote| remote.link == Link::Connecting);
+    device.wait_for_connections(0);
+    controller.send(Command::Button(Button::Select, ButtonState::Pressed));
+
+    // Finding the Apple TV again doesn't connect to it.
+    controller.discover(DiscoveryEvent::Lost(DEVICE_NAME.into()));
+    wait(&controller, |snapshot| snapshot.devices.is_empty());
+    discover(&controller, &device, PairingSupport::Available);
+    wait(&controller, |snapshot| !snapshot.devices.is_empty());
+    device.wait_for_connections(0);
+
+    controller.send(Command::Resume);
     wait_for_remote(&controller, |remote| remote.link == Link::Connected);
     controller.send(Command::Button(Button::Back, ButtonState::Pressed));
     assert_eq!(device.received(1), [Received::Button(5, 1)]);

@@ -27,6 +27,10 @@ pub enum Command {
     SubmitCode(PairingCode),
     /// Return to the list of Apple TVs.
     Leave,
+    /// Close the connection until the user needs it again. The Apple TV releases every button.
+    Suspend,
+    /// Open the connection again.
+    Resume,
     /// Press or release a button.
     Button(Button, ButtonState),
     /// Continue a swipe.

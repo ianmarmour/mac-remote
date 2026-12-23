@@ -39,7 +39,7 @@ extern_protocol!(
 struct Reaction {
     /// Receives the clicks on the icon.
     reporter: Reporter,
-    /// When the latest session started, if it didn't end.
+    /// When the latest session for the window started, if it didn't end.
     start: Cell<Option<Instant>>,
 }
 
@@ -56,7 +56,12 @@ define_class!(
     // SAFETY: The signatures match the ones of the protocol.
     unsafe impl SessionDelegate for Observer {
         #[unsafe(method(statusItem:didBeginExpandedInterfaceSession:))]
-        fn began(&self, _item: &NSStatusItem, _session: &AnyObject) {
+        fn began(&self, item: &NSStatusItem, _session: &AnyObject) {
+            // The icon only has a menu while a right click opens it.
+            if item.menu(MainThreadMarker::from(self)).is_some() {
+                debug!("menu opened");
+                return;
+            }
             debug!("session began");
             self.ivars().start.set(Some(Instant::now()));
             self.ivars().reporter.report(Click::Icon);
@@ -65,11 +70,11 @@ define_class!(
         #[unsafe(method(statusItemDidEndExpandedInterfaceSession:animated:))]
         fn ended(&self, item: &NSStatusItem, _animated: bool) {
             debug!("session ended");
-            self.ivars().start.set(None);
+            let start = self.ivars().start.take();
             // The window stays open if macOS ends the session for any other reason than a click on
             // the icon.
             let button = item.button(MainThreadMarker::from(self));
-            if button.is_some_and(|button| click::is_at_pointer(&button)) {
+            if start.is_some() && button.is_some_and(|button| click::is_at_pointer(&button)) {
                 self.ivars().reporter.report(Click::Elsewhere);
             }
         }
@@ -107,13 +112,16 @@ impl Sessions {
         Some(Self { item, observer })
     }
 
-    /// Returns when the current session started, if there is one.
+    /// Returns when the current session for the window started, if there is one.
     pub fn start(&self) -> Option<Instant> {
         self.observer.ivars().start.get()
     }
 
-    /// Ends the current session, if there is one.
+    /// Ends the current session for the window, if there is one. The menu ends its own.
     pub fn end(&self) {
+        if self.start().is_none() {
+            return;
+        }
         // SAFETY: The method exists where sessions do, and returns an object or nothing.
         let session: Option<Retained<AnyObject>> =
             unsafe { msg_send![&self.item, expandedInterfaceSession] };

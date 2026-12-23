@@ -73,7 +73,7 @@ trap 'quit; kill $advertisement' EXIT
 echo "The icon toggles the window."
 launch
 screencapture -x setup.png
-for visibility in Shown Hidden Shown; do
+for visibility in Hidden Shown Hidden; do
   click_icon
   expect "window changed" $visibility
   sleep 1
@@ -95,13 +95,12 @@ cat >"$settings/settings.json" <<SETTINGS
 }
 SETTINGS
 launch
-click_icon
-expect "window changed" Shown
-sleep 1
+for visibility in Hidden Shown; do
+  click_icon
+  expect "window changed" $visibility
+  sleep 1
+done
 leave
-expect "window changed" Shown
-click_icon
-sleep 1
 expect "window changed" Shown
 screencapture -x remote.png
 click_icon

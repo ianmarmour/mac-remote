@@ -128,8 +128,7 @@ impl MenuBar {
             _ => Click::Clicked,
         };
         let has_focus = ctx.input(|input| input.raw.focused);
-        let stage = &controller.snapshot().stage;
-        let change = self.panel.update(click, has_focus, stage);
+        let change = self.panel.update(click, has_focus);
         self.follow_icon(ctx);
         let Some(visibility) = change else {
             return;

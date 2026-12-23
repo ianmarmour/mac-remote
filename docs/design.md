@@ -73,7 +73,7 @@ One 320 × 580 pt window built with `egui`. It shows exactly one of the three sc
 
 The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it if it has the keyboard focus. A right click opens a menu with one item, which quits.
 
-The remote also hides when it loses the keyboard focus. The other two screens stay, because macOS takes the focus to ask for local network access. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
+The window stays when another application takes the focus, so the remote remains at hand while something plays. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
 
 #### Device List
 
@@ -192,7 +192,7 @@ One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0
 | Integration | Library and controller against an in-process fake Apple TV: pairing, wrong code, commands, dropped connection | R2–R8 |
 | Integration | Time from command to receipt over loopback | R9 |
 | Interoperability, manual | Application against the `pyatv` fake device, found over mDNS | R1–R8 |
-| Smoke | On an Apple silicon macOS runner, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and changes of the focus; Intel is built, not run | R1, R11, R12 |
+| Smoke | On an Apple silicon macOS runner, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and stays when the focus changes; Intel is built, not run | R1, R11, R12 |
 | Review | Only discovery and the session open sockets | R10 |
 
 Load testing does not apply: one user drives one connection.

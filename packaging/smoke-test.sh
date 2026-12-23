@@ -1,28 +1,105 @@
 #!/bin/bash
-# Launches the packaged application, and checks that it finds an advertised Apple TV and stays up.
+# Uses the packaged application like a user: it must find an advertised Apple TV, show and hide the
+# window from the menu bar, and hide the remote when another application comes to the front.
 set -euo pipefail
 cd "$(dirname "$0")/../target/bundle"
 
 name="Smoke Test"
-log="$HOME/Library/Logs/Mac Remote.log"
 patience=30
+home=$(mktemp -d)
+log="$home/Library/Logs/Mac Remote.log"
+settings="$home/Library/Application Support/Mac Remote"
+mkdir -p "$(dirname "$log")" "$settings"
+
+# Waits until the last message in the log that contains $1 also contains $2.
+expect() {
+  SECONDS=0
+  until grep "$1" "$log" | tail -1 | grep --quiet "$2"; do
+    if ((SECONDS > patience)); then
+      echo "the log doesn't say: $1 $2"
+      screencapture -x failure.png
+      exit 1
+    fi
+    sleep 0.2
+  done
+}
+
+# Opens the application, and brings another one to the front.
+launch() {
+  : >"$log"
+  open --env "HOME=$home" "Mac Remote.app"
+  expect found "$name"
+  sleep 2
+  leave
+}
+
+# Quits the application, and prints its log.
+quit() {
+  cat "$log"
+  pkill -f "$PWD/Mac Remote.app"
+}
+
+# Turns to another application.
+leave() {
+  osascript -e 'tell application "Finder" to activate'
+  sleep 1
+}
+
+# Clicks where the log says that the icon is.
+click_icon() {
+  local left top right bottom
+  read -r left top right bottom < <(
+    sed -nE 's/.*icon=\[\[([0-9.-]+) ([0-9.-]+)\] - \[([0-9.-]+) ([0-9.-]+)\]\].*/\1 \2 \3 \4/p' "$log" |
+      tail -1
+  )
+  osascript -l JavaScript - "$left" "$top" "$right" "$bottom" <<'SCRIPT'
+ObjC.import("CoreGraphics");
+function run(edges) {
+  const [left, top, right, bottom] = edges.map(Number);
+  const center = { x: (left + right) / 2, y: (top + bottom) / 2 };
+  for (const type of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+    const event = $.CGEventCreateMouseEvent($(), type, center, $.kCGMouseButtonLeft);
+    $.CGEventPost($.kCGHIDEventTap, event);
+    delay(0.1);
+  }
+}
+SCRIPT
+}
 
 dns-sd -R "$name" _companion-link._tcp local 49152 rpMd=AppleTV14,1 rpFl=0x36782 >/dev/null &
 advertisement=$!
-trap 'kill $advertisement; pkill -x mac-remote' EXIT
+trap 'quit; kill $advertisement' EXIT
 
-open "Mac Remote.app"
-SECONDS=0
-until grep --quiet "found.*$name" "$log"; do
-  if ((SECONDS > patience)); then
-    echo "the application didn't find the Apple TV"
-    screencapture -x window.png
-    cat "$log"
-    exit 1
-  fi
+echo "The icon toggles the window."
+launch
+screencapture -x setup.png
+for visibility in Shown Hidden Shown; do
+  click_icon
+  expect "window changed" $visibility
   sleep 1
 done
-sleep 2
-screencapture -x window.png
-pgrep -x mac-remote
-cat "$log"
+quit
+
+echo "The remote of a paired Apple TV hides when another application comes to the front."
+cat >"$settings/settings.json" <<SETTINGS
+{
+  "last_device": "$name",
+  "devices": {
+    "$name": {
+      "device_id": "00000000-0000-0000-0000-000000000001",
+      "device_public_key": "$(printf "22%.0s" {1..32})",
+      "client_id": "00000000-0000-0000-0000-000000000002",
+      "client_secret_key": "$(printf "11%.0s" {1..32})"
+    }
+  }
+}
+SETTINGS
+launch
+click_icon
+expect "window changed" Shown
+sleep 1
+screencapture -x remote.png
+leave
+expect "window changed" Hidden
+sleep 1
+screencapture -x hidden.png

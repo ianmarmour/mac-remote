@@ -34,6 +34,8 @@ trap cleanup EXIT
 profile="$app/Contents/embedded.provisionprofile"
 printf '%s' "$MAC_APP_PROFILE" | base64 --decode > "$profile"
 unset MAC_APP_PROFILE
+# The profile ships in the root-owned app and must be readable by every user.
+chmod 644 "$profile"
 security cms -D -i "$profile" -o "$work/profile.plist"
 entitlements="$work/entitlements.plist"
 cp packaging/app-store.entitlements "$entitlements"
@@ -72,5 +74,6 @@ codesign --force --sign "$application" --options runtime \
   --entitlements "$entitlements" "$app"
 codesign --verify --all-architectures --strict --verbose \
   -R="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and identifier \"$bundle_id\"" "$app"
+test -z "$(find "$app" -type f ! -perm -004 -print)"
 productbuild --keychain "$keychain" --sign "$installer" --component "$app" /Applications "$pkg"
 pkgutil --check-signature "$pkg"

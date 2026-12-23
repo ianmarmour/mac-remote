@@ -156,7 +156,9 @@ jobs:
         run: |
           app="Mac Remote.app"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${{ needs.build.outputs.version }}"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/mac-remote"
+          for arch in arm64 x86_64; do
+            lipo "$app/Contents/MacOS/mac-remote" -verify_arch "$arch"
+          done
           codesign --verify --strict --all-architectures --verbose "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose "$app"

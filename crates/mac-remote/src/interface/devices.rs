@@ -2,12 +2,16 @@
 
 use eframe::egui::{RichText, ScrollArea, Ui};
 
-use super::{icons::Icon, theme::Palette, widgets};
+use super::{
+    icons::Icon,
+    theme::{self, Palette},
+    widgets,
+};
 use crate::controller::{Access, Command, ListedDevice};
 
 /// Draws the list.
 pub fn show(ui: &mut Ui, devices: &[ListedDevice], commands: &mut Vec<Command>) {
-    ui.heading("Choose a TV");
+    widgets::heading(ui, "Choose a TV");
     ui.add_space(8.0);
     if devices.is_empty() {
         ui.horizontal(|ui| {
@@ -42,5 +46,8 @@ pub fn show(ui: &mut Ui, devices: &[ListedDevice], commands: &mut Vec<Command>) 
 /// Adds an explanation.
 fn hint(ui: &mut Ui, text: &str) {
     let color = Palette::of(ui).secondary;
-    ui.label(RichText::new(text).small().color(color));
+    let text = RichText::new(text)
+        .small()
+        .extra_letter_spacing(theme::SMALL_SPACING);
+    ui.label(text.color(color));
 }

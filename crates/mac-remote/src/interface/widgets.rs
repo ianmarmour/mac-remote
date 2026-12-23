@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, Color32, CornerRadius, Galley, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo,
+    Align2, Color32, CornerRadius, Galley, Id, Rect, Response, RichText, Role, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo,
     epaint::text::VariationCoords,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -22,13 +22,11 @@ const ROW_HEIGHT: f32 = 46.0;
 /// The distance between the content of a row and its edge.
 const ROW_PADDING: f32 = 12.0;
 /// The distance between the two lines of a row.
-const ROW_LINE_GAP: f32 = 2.0;
+const ROW_LINE_GAP: f32 = 3.0;
 /// The size of the symbol at the end of a row.
 const ROW_ICON_SIZE: f32 = 10.0;
 /// The width of the outline around the control that has keyboard focus.
 const FOCUS_WIDTH: f32 = 2.0;
-/// The weight of titles, for fonts that have more than one.
-const TITLE_WEIGHT: f32 = 600.0;
 
 /// Follows the pointer from the moment it goes down on a control until it goes up. Controls that
 /// only sense clicks lose it after a short time or distance.
@@ -135,10 +133,15 @@ pub fn row(ui: &mut Ui, title: &str, detail: &str, icon: Option<Icon>) -> Respon
     response
 }
 
+/// Adds the title of a card.
+pub fn heading(ui: &mut Ui, text: impl Into<String>) {
+    ui.label(RichText::new(text).variation("wght", theme::TITLE_WEIGHT));
+}
+
 /// Lays out a title on one line.
 pub fn title(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
     let format = TextFormat {
-        coords: VariationCoords::new([("wght", TITLE_WEIGHT)]),
+        coords: VariationCoords::new([("wght", theme::TITLE_WEIGHT)]),
         ..TextFormat::simple(theme::font(theme::BODY_SIZE), Palette::of(ui).primary)
     };
     truncated(ui, text, format, width)
@@ -152,7 +155,10 @@ pub fn body(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
 
 /// Lays out less important text on one line.
 pub fn detail_line(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
-    let format = TextFormat::simple(theme::font(theme::SMALL_SIZE), Palette::of(ui).secondary);
+    let format = TextFormat {
+        extra_letter_spacing: theme::SMALL_SPACING,
+        ..TextFormat::simple(theme::font(theme::SMALL_SIZE), Palette::of(ui).secondary)
+    };
     truncated(ui, text, format, width)
 }
 

@@ -137,19 +137,13 @@ pub fn appearance(ctx: &Context) -> Appearance {
     ctx.data(|data| data.get_temp(Id::NULL)).unwrap_or_default()
 }
 
-/// Returns how visible something is that appears or disappears, from 0 to 1.
+/// Returns how visible something is that appears or disappears, from 0 to 1. It changes slowly at the
+/// start and at the end, like in the animations of macOS.
 pub fn visibility(ui: &Ui, id: Id, is_shown: bool) -> f32 {
     let ctx = ui.ctx();
-    fade(ctx, id, is_shown, animation_time(ctx))
-}
-
-/// Returns how visible something is, from 0 to 1. It changes slowly at the start and at the end, like
-/// the animations of macOS.
-///
-/// The animations of `egui` for a `bool` would skip everything that fits into the pause before a click.
-pub fn fade(ctx: &Context, id: Id, is_shown: bool, time: f32) -> f32 {
     let target = if is_shown { 1.0 } else { 0.0 };
-    easing::quadratic_in_out(ctx.animate_value_with_time(id, target, time))
+    // The animations of `egui` for a `bool` would skip everything that fits into the pause before it.
+    easing::quadratic_in_out(ctx.animate_value_with_time(id, target, animation_time(ctx)))
 }
 
 /// Returns how long something takes to appear or disappear, in seconds.

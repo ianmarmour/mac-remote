@@ -1,6 +1,9 @@
 //! The window under the icon in the menu bar.
 
-use std::{error::Error, time::Duration};
+use std::{
+    error::Error,
+    time::{Duration, Instant},
+};
 
 use eframe::egui::{Context, Rect, ViewportBuilder, ViewportCommand, pos2, vec2};
 use mac_remote::{
@@ -94,7 +97,7 @@ impl MenuBar {
 
     /// Shows or hides the window after a click. The Apple TV stays connected only while the window is
     /// on the screen.
-    pub fn update(&mut self, ctx: &Context, interface: &Interface, controller: &Controller) {
+    pub fn update(&mut self, ctx: &Context, interface: &mut Interface, controller: &Controller) {
         self.follow_icon(ctx);
         for Report { click, position } in self.icon.clicks() {
             // A click on the remote never hides it, whatever macOS takes it for.
@@ -115,7 +118,7 @@ impl MenuBar {
         if !self.is_open {
             return;
         }
-        let opacity = interface.opacity(ctx, self.visibility);
+        let opacity = interface.opacity(ctx, self.visibility, Instant::now());
         self.window.setAlphaValue(opacity.into());
         self.glass.set_opacity(opacity);
         if opacity == 0.0 {

@@ -12,11 +12,13 @@ use mac_remote::{
     panel::{self, Click, Visibility},
 };
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavior};
+use objc2_app_kit::{
+    NSApplication, NSRunningApplication, NSScreen, NSWindow, NSWindowCollectionBehavior,
+};
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
-use crate::{APP_NAME, click::Report, glass::GlassLayer, login, status_icon::StatusIcon};
+use crate::{APP_NAME, click::Report, glass::GlassLayer, login, overlay, status_icon::StatusIcon};
 
 /// How often to look for changes to the system settings while the window is visible.
 const SETTINGS_INTERVAL: Duration = Duration::from_secs(1);
@@ -30,6 +32,15 @@ struct Place {
     icon: Rect,
     /// The position of the screen with the icon.
     screen: Rect,
+}
+
+/// Who receives the keys.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Focus {
+    /// Whether the window receives them.
+    has_keys: bool,
+    /// Whether the application is in front, so that no other one is.
+    is_active: bool,
 }
 
 /// The window, which clicks on the icon in the menu bar and elsewhere show and hide.
@@ -46,6 +57,8 @@ pub struct MenuBar {
     glass: GlassLayer,
     /// Where the icon was last seen.
     place: Option<Place>,
+    /// Who last received the keys.
+    focus: Focus,
     /// Proves that this is the main thread, which macOS requires.
     main_thread: MainThreadMarker,
 }
@@ -60,6 +73,9 @@ impl MenuBar {
             .into_iter()
             .find(|window| window.title().to_string() == APP_NAME)
             .ok_or("there is no window")?;
+        if !overlay::adapt(&window) {
+            warn!("the window takes the focus from other applications");
+        }
         window.setMovable(false);
         // macOS may pass clicks on transparent parts of the window to the one behind it otherwise.
         window.setIgnoresMouseEvents(false);
@@ -85,6 +101,7 @@ impl MenuBar {
             glass: GlassLayer::new(window.clone(), main_thread),
             window,
             place: None,
+            focus: Focus::default(),
             main_thread,
         })
     }
@@ -92,10 +109,7 @@ impl MenuBar {
     /// Changes a window so that only the glass in it is visible.
     pub fn attach(window: ViewportBuilder) -> ViewportBuilder {
         window
-            .with_fullsize_content_view(true)
-            .with_titlebar_shown(false)
-            .with_titlebar_buttons_shown(false)
-            .with_title_shown(false)
+            .with_decorations(false)
             .with_transparent(true)
             .with_has_shadow(false)
             .with_always_on_top()
@@ -105,6 +119,7 @@ impl MenuBar {
     /// on the screen.
     pub fn update(&mut self, ctx: &Context, interface: &mut Interface, controller: &Controller) {
         self.follow_icon(ctx);
+        self.log_focus();
         for Report { click, position } in self.icon.clicks() {
             // A click on the remote never hides it, whatever macOS takes it for.
             if self.glass.contains(position) {
@@ -117,9 +132,9 @@ impl MenuBar {
         if self.visibility == Visibility::Shown && !self.is_open {
             self.is_open = true;
             controller.send(Command::Resume);
-            NSApplication::sharedApplication(self.main_thread).unhide(None);
+            // The window receives the keys, but the application in front stays active.
+            NSApplication::sharedApplication(self.main_thread).unhideWithoutActivation();
             ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-            ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
         if !self.is_open {
             return;
@@ -131,7 +146,7 @@ impl MenuBar {
             self.is_open = false;
             controller.send(Command::Suspend);
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-            // Returns the keyboard to the application that had it before.
+            // Returns the focus if macOS activated the application, like after its start.
             NSApplication::sharedApplication(self.main_thread).hide(None);
         }
     }
@@ -153,6 +168,23 @@ impl MenuBar {
             ctx.request_repaint();
         }
         self.glass.update(panes, interface.height());
+    }
+
+    /// Logs who receives the keys, if that changed.
+    fn log_focus(&mut self) {
+        let focus = Focus {
+            has_keys: self.window.isKeyWindow(),
+            // `NSApplication` calls itself active if it only receives the keys.
+            is_active: NSRunningApplication::currentApplication().isActive(),
+        };
+        if focus != self.focus {
+            let Focus {
+                has_keys,
+                is_active,
+            } = focus;
+            debug!(has_keys, is_active, "focus changed");
+            self.focus = focus;
+        }
     }
 
     /// Moves the window if the icon moved, for example to another screen.

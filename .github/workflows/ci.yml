@@ -88,3 +88,26 @@ jobs:
           path: |
             target/bundle/Mac-Remote.zip
             target/bundle/*.png
+
+  smoke:
+    name: Smoke Test (macOS 27)
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Unpack the application
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name application --dir target/download
+          ditto -x -k target/download/Mac-Remote.zip target/bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: packaging/smoke-test.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: ${{ !cancelled() }}
+        with:
+          name: smoke-test-macos-27
+          path: target/bundle/*.png

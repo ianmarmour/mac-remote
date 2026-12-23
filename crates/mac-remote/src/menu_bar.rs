@@ -13,7 +13,7 @@ use eframe::{
 use mac_remote::{
     controller::{Command, Controller},
     interface::{self, Interface},
-    panel::{self, Click, Panel, Visibility},
+    panel::{self, Visibility},
 };
 use objc2::{MainThreadOnly, rc::Retained};
 use objc2_app_kit::{
@@ -59,8 +59,8 @@ pub struct MenuBar {
     highlight: Retained<NSBox>,
     /// Receives clicks on the icon.
     clicks: Receiver<()>,
-    /// Decides when the window is visible.
-    panel: Panel,
+    /// Whether the window is visible.
+    visibility: Visibility,
     /// The window.
     window: Retained<NSWindow>,
     /// The glass in the window.
@@ -119,7 +119,8 @@ impl MenuBar {
             icon,
             highlight,
             clicks,
-            panel: Panel::new(),
+            // Shows the user where the application is.
+            visibility: Visibility::Shown,
             glass: GlassLayer::new(window.clone(), main_thread),
             window,
             place: None,
@@ -136,25 +137,22 @@ impl MenuBar {
             .with_title_shown(false)
             .with_transparent(true)
             .with_has_shadow(false)
+            .with_always_on_top()
     }
 
-    /// Shows or hides the window if necessary. The Apple TV stays connected only while the window
-    /// is visible.
+    /// Shows or hides the window after a click on the icon. The Apple TV stays connected only while
+    /// the window is visible.
     pub fn update(&mut self, ctx: &Context, controller: &Controller) {
-        let click = match self.clicks.try_iter().count() {
-            0 => Click::None,
-            _ => Click::Clicked,
-        };
-        let has_focus = ctx.input(|input| input.raw.focused);
-        let change = self.panel.update(click, has_focus);
         self.follow_icon(ctx);
-        let Some(visibility) = change else {
+        if self.clicks.try_iter().count() == 0 {
             return;
-        };
-        self.highlight.setHidden(visibility == Visibility::Hidden);
-        info!(?visibility, "window changed");
+        }
+        self.visibility = self.visibility.toggled();
+        info!(visibility = ?self.visibility, "window changed");
+        self.highlight
+            .setHidden(self.visibility == Visibility::Hidden);
         let application = NSApplication::sharedApplication(self.main_thread);
-        match visibility {
+        match self.visibility {
             Visibility::Shown => {
                 controller.send(Command::Resume);
                 application.unhide(None);
@@ -173,7 +171,7 @@ impl MenuBar {
     /// Lets the interface follow the settings of the system.
     pub fn apply_settings(&self, ctx: &Context, interface: &mut Interface) {
         interface.follow(ctx, self.glass.appearance());
-        if self.panel.is_shown() {
+        if self.visibility == Visibility::Shown {
             ctx.request_repaint_after(SETTINGS_INTERVAL);
         }
     }
@@ -224,7 +222,9 @@ fn highlight(icon: &TrayIcon, main_thread: MainThreadMarker) -> Option<Retained<
     highlight.setTitlePosition(NSTitlePosition::NoTitle);
     highlight.setBorderWidth(0.0);
     highlight.setCornerRadius(frame.size.height / 2.0);
-    highlight.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(HIGHLIGHT_OPACITY));
+    // This color follows the menu bar, which a translucent copy of it would not.
+    highlight.setFillColor(&NSColor::labelColor());
+    highlight.setAlphaValue(HIGHLIGHT_OPACITY);
     // The view that receives the clicks stays on top.
     button.addSubview_positioned_relativeTo(&highlight, NSWindowOrderingMode::Below, None);
     Some(highlight)

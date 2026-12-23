@@ -20,6 +20,9 @@ egui_kittest = { version = "0.38", features = ["eframe"] }
 getrandom = "0.4"
 hkdf = "0.13"
 mdns-sd = { version = "0.23", default-features = false }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSScreen", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSGeometry", "NSString"] }
 plist = { version = "1", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -28,6 +31,7 @@ tempfile = "3"
 thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+tray-icon = { version = "0.28", default-features = false }
 x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
 
 [workspace.lints.rust]

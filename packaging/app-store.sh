@@ -16,7 +16,12 @@ plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
 umask 077
 work=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXXXX")
 keychain="$work/store.keychain-db"
+search_list=()
+while IFS= read -r entry; do
+  search_list+=("$entry")
+done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"[[:space:]]*$//')
 cleanup() {
+  security list-keychains -d user -s "${search_list[@]}"
   security delete-keychain "$keychain" || true
   rm -f "$work/certificate.p12"
   rmdir "$work"
@@ -24,7 +29,9 @@ cleanup() {
 trap cleanup EXIT
 password=$(uuidgen)
 security create-keychain -p "$password" "$keychain"
+security set-keychain-settings "$keychain"
 security unlock-keychain -p "$password" "$keychain"
+security list-keychains -d user -s "$keychain" "${search_list[@]}"
 for certificate in "$MAC_APP_CERTIFICATE" "$MAC_INSTALLER_CERTIFICATE"; do
   printf '%s' "$certificate" | base64 --decode > "$work/certificate.p12"
   security import "$work/certificate.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" \
@@ -34,12 +41,16 @@ done
 unset certificate MAC_APP_CERTIFICATE MAC_INSTALLER_CERTIFICATE MAC_CERTIFICATE_PASSWORD
 security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
 
-# Match the certificate names used by Apple, including the legacy installer prefix.
+# Resolve the team's signing identity in the temporary keychain. Pass the
+# fingerprint to codesign, which looks up keys in the user's search list.
+application=$(security find-identity -v -p codesigning "$keychain" |
+  grep -E "\"Apple Distribution: .* \($APPLE_TEAM_ID\)\"" | awk '{print $2}')
+[[ $application =~ ^[A-Fa-f0-9]{40}$ ]]
 identities=$(security find-identity -v -p basic "$keychain" | cut -d '"' -f 2)
-application=$(grep -E "^Apple Distribution: .* \($APPLE_TEAM_ID\)$" <<<"$identities")
 installer=$(grep -E "^(3rd Party Mac Developer Installer|Mac Installer Distribution): .* \($APPLE_TEAM_ID\)$" <<<"$identities")
-codesign --force --keychain "$keychain" --sign "$application" --options runtime \
+codesign --force --sign "$application" --options runtime \
   --entitlements packaging/app-store.entitlements "$app"
-codesign --verify --strict --verbose "$app"
+codesign --verify --all-architectures --strict --verbose \
+  -R="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and identifier \"io.github.ianmarmour.mac-remote\"" "$app"
 productbuild --keychain "$keychain" --sign "$installer" --component "$app" /Applications "$pkg"
 pkgutil --check-signature "$pkg"

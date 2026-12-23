@@ -54,12 +54,7 @@ pub fn handle(state: &mut State, peer: SocketAddr, message: &Dictionary) -> Resu
     let connection = state
         .connections
         .iter_mut()
-        .find(|connection| {
-            connection
-                .stream
-                .peer_addr()
-                .is_ok_and(|other| other == peer)
-        })
+        .find(|connection| connection.peer == peer)
         .ok_or(Error::Disconnected)?;
     connection.writer.write(FrameType::Message, response)
 }

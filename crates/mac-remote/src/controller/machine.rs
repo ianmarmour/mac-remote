@@ -99,6 +99,8 @@ struct Target {
 
 /// The connection to the Apple TV under control.
 enum Connection {
+    /// There is none until the user needs it.
+    Suspended,
     /// There is none until the Apple TV is found, or until a point in time.
     Waiting(Option<Instant>),
     /// An attempt is running.
@@ -139,9 +141,18 @@ impl Target {
         self.text = TextFocus::Unfocused;
     }
 
+    /// Closes the connection, and starts over as if there never was one.
+    fn suspend(&mut self) {
+        self.connection = Connection::Suspended;
+        self.failures = 0;
+        self.history = History::New;
+        self.text = TextFocus::Unfocused;
+    }
+
     /// Returns when something must happen without any input.
     fn deadline(&self) -> Option<Instant> {
         match &self.connection {
+            Connection::Suspended => None,
             Connection::Waiting(retry) => *retry,
             Connection::Connecting => None,
             Connection::Connected(_, last_exchange) => Some(*last_exchange + HEARTBEAT_INTERVAL),
@@ -251,7 +262,7 @@ impl<F: Fn(Snapshot)> Machine<F> {
         };
         match target.connection {
             Connection::Waiting(_) => self.connect(),
-            Connection::Connecting => {}
+            Connection::Suspended | Connection::Connecting => {}
             Connection::Connected(..) => self.refresh_power(),
         }
     }
@@ -279,6 +290,8 @@ impl<F: Fn(Snapshot)> Machine<F> {
             Command::Select(name) => self.select(&name),
             Command::SubmitCode(code) => self.submit(code),
             Command::Leave => self.leave(),
+            Command::Suspend => self.suspend(),
+            Command::Resume => self.resume(),
             Command::Button(button, state) => {
                 self.exchange(|session| session.button(button, state));
             }
@@ -508,6 +521,25 @@ impl<F: Fn(Snapshot)> Machine<F> {
     fn leave(&mut self) {
         self.activity = Activity::Choosing;
         self.next_attempt();
+    }
+
+    /// Closes the connection to the Apple TV under control.
+    fn suspend(&mut self) {
+        if let Activity::Controlling(target) = &mut self.activity {
+            info!(device = %target.name, "suspended");
+            target.suspend();
+            self.next_attempt();
+        }
+    }
+
+    /// Connects to the Apple TV under control after a suspension.
+    fn resume(&mut self) {
+        if let Activity::Controlling(target) = &mut self.activity
+            && matches!(target.connection, Connection::Suspended)
+        {
+            target.connection = Connection::Waiting(None);
+            self.connect();
+        }
     }
 
     /// Stores the settings.

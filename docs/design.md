@@ -87,7 +87,7 @@ The interface draws the text, the symbols, the highlights, and the light on the 
 
 #### Device List
 
-One piece of glass, shown when no Apple TV is selected. Selecting a paired device connects; selecting an unpaired one starts pairing. A device that restricts pairing to its own home is listed, disabled, with the tvOS setting to change.
+One piece of glass, shown when no Apple TV is selected. Selecting a paired device connects; selecting an unpaired one starts pairing. A device that restricts pairing to its own home is listed, but disabled.
 
 #### Pairing Prompt
 

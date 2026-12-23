@@ -1,6 +1,11 @@
 //! The icon in the menu bar.
 
-use std::{error::Error, ptr::NonNull, sync::mpsc::Receiver, time::Duration};
+use std::{
+    error::Error,
+    ptr::NonNull,
+    sync::{Arc, mpsc::Receiver},
+    time::Duration,
+};
 
 use block2::RcBlock;
 use eframe::{egui::Context, icon_data};
@@ -8,12 +13,13 @@ use mac_remote::panel::{Click, Visibility};
 use objc2::{MainThreadOnly, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSColor, NSEvent, NSEventMask, NSEventType, NSScreen, NSStatusBarButton,
-    NSTitlePosition, NSView, NSWindowOrderingMode,
+    NSTitlePosition, NSView, NSWindowOrderingMode, NSWorkspace,
 };
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSURL, ns_string};
+use tracing::warn;
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, PredefinedMenuItem},
+    menu::{self, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
 use crate::{
@@ -92,11 +98,10 @@ impl StatusIcon {
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let image = icon_data::from_png_bytes(ICON)?;
         let image = Icon::from_rgba_with_scale(image.rgba, image.width, image.height, ICON_SCALE)?;
-        let quit = PredefinedMenuItem::quit(Some(&format!("Quit {APP_NAME}")));
         let icon = TrayIconBuilder::new()
             .with_icon_templated(image)
             .with_tooltip(APP_NAME)
-            .with_menu(Box::new(Menu::with_items(&[&quit])?))
+            .with_menu(Box::new(status_menu()?))
             .with_menu_on_left_click(false)
             .build()?;
         let item = icon.ns_status_item().ok_or("the icon has no place")?;
@@ -149,6 +154,32 @@ impl StatusIcon {
         let window = self.button.window()?;
         Some((window.frame(), window.screen()?))
     }
+}
+
+/// A right click offers two pages in the default browser and the usual way to quit.
+fn status_menu() -> menu::Result<Menu> {
+    let support = MenuItem::new("Support", true, None);
+    let privacy = MenuItem::new("Privacy Policy", true, None);
+    let separator = PredefinedMenuItem::separator();
+    let quit = PredefinedMenuItem::quit(Some(&format!("Quit {APP_NAME}")));
+    let menu = Menu::with_items(&[&support, &privacy, &separator, &quit])?;
+    let support_id = support.id().clone();
+    let privacy_id = privacy.id().clone();
+    MenuEvent::set_event_handler(Some(Arc::new(move |event| {
+        let page = if event.id == support_id {
+            ns_string!("https://ianmarmour.github.io/mac-remote-support/")
+        } else if event.id == privacy_id {
+            ns_string!("https://ianmarmour.github.io/mac-remote-support/privacy.html")
+        } else {
+            return;
+        };
+        if !NSURL::URLWithString(page)
+            .is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
+        {
+            warn!(%page, "could not open the page in the browser");
+        }
+    })));
+    Ok(menu)
 }
 
 /// Reports clicks on the icon, except for the ones that start a session.

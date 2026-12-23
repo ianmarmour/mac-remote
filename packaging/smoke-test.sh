@@ -349,6 +349,9 @@ fi
 echo "The menu quits the application, which doesn't crash."
 open_menu
 sleep 1
+# Move through Support and Privacy Policy to Quit.
+press_key "$down"
+press_key "$down"
 press_key "$down"
 press_key "$enter"
 trap 'cat "$log"; kill $advertisement' EXIT

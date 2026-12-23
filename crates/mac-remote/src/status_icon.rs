@@ -1,11 +1,6 @@
 //! The icon in the menu bar.
 
-use std::{
-    error::Error,
-    ptr::NonNull,
-    sync::mpsc::{Receiver, Sender, channel},
-    time::Duration,
-};
+use std::{error::Error, ptr::NonNull, sync::mpsc::Receiver, time::Duration};
 
 use block2::RcBlock;
 use eframe::{egui::Context, icon_data};
@@ -21,7 +16,11 @@ use tray_icon::{
     menu::{Menu, PredefinedMenuItem},
 };
 
-use crate::{APP_NAME, session::Sessions};
+use crate::{
+    APP_NAME,
+    click::{self, Report, Reporter},
+    session::Sessions,
+};
 
 /// The icon, whose color macOS adapts to the menu bar. Its transparent sides give the mark its width.
 const ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
@@ -45,7 +44,7 @@ pub struct StatusIcon {
     /// Marks the icon while the window is visible.
     mark: Mark,
     /// Receives clicks.
-    clicks: Receiver<Click>,
+    clicks: Receiver<Report>,
     /// Reports clicks on other applications for as long as it exists.
     _monitor: Option<Retained<AnyObject>>,
 }
@@ -103,10 +102,10 @@ impl StatusIcon {
         let item = icon.ns_status_item().ok_or("the icon has no place")?;
         let button = item.button(main_thread).ok_or("the icon has no button")?;
 
-        let (sender, clicks) = channel();
-        report_icon(sender.clone(), ctx.clone());
-        let sessions = Sessions::new(item, sender.clone(), ctx.clone(), main_thread);
-        let monitor = report_elsewhere(sender, ctx.clone(), button.clone(), sessions.clone());
+        let (reporter, clicks) = Reporter::new(ctx.clone());
+        report_icon(reporter.clone());
+        let sessions = Sessions::new(item, reporter.clone(), main_thread);
+        let monitor = report_elsewhere(reporter, button.clone(), sessions.clone());
         let mark = match sessions {
             Some(sessions) => Mark::Session {
                 sessions,
@@ -124,7 +123,7 @@ impl StatusIcon {
     }
 
     /// Returns the clicks since the last call.
-    pub fn clicks(&self) -> impl Iterator<Item = Click> {
+    pub fn clicks(&self) -> impl Iterator<Item = Report> {
         self.clicks.try_iter()
     }
 
@@ -153,7 +152,7 @@ impl StatusIcon {
 }
 
 /// Reports clicks on the icon, except for the ones that start a session.
-fn report_icon(clicks: Sender<Click>, ctx: Context) {
+fn report_icon(reporter: Reporter) {
     TrayIconEvent::set_event_handler(Some(move |event| {
         if let TrayIconEvent::Click {
             button: MouseButton::Left,
@@ -161,9 +160,7 @@ fn report_icon(clicks: Sender<Click>, ctx: Context) {
             ..
         } = event
         {
-            // Fails only while the application quits.
-            let _ = clicks.send(Click::Icon);
-            ctx.request_repaint();
+            reporter.report(Click::Icon);
         }
     }));
 }
@@ -171,8 +168,7 @@ fn report_icon(clicks: Sender<Click>, ctx: Context) {
 /// Reports clicks on anything that belongs to other applications. With sessions, that includes the
 /// icon, but only the first click on it starts one.
 fn report_elsewhere(
-    clicks: Sender<Click>,
-    ctx: Context,
+    reporter: Reporter,
     button: Retained<NSStatusBarButton>,
     sessions: Option<Sessions>,
 ) -> Option<Retained<AnyObject>> {
@@ -181,15 +177,10 @@ fn report_elsewhere(
         if start.is_some_and(|start| start.elapsed() < SAME_CLICK) {
             return;
         }
-        let is_on_icon = button
-            .window()
-            .is_some_and(|window| contains(window.frame(), NSEvent::mouseLocation()));
-        if is_on_icon && (start.is_none() || !is_primary(event)) {
+        if click::is_at_pointer(&button) && (start.is_none() || !is_primary(event)) {
             return;
         }
-        // Fails only while the application quits.
-        let _ = clicks.send(Click::Elsewhere);
-        ctx.request_repaint();
+        reporter.report(Click::Elsewhere);
     });
     let mask =
         NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown;
@@ -201,12 +192,6 @@ fn report_elsewhere(
 fn is_primary(event: NonNull<NSEvent>) -> bool {
     // SAFETY: AppKit passes a valid event, which it keeps until the handler returns.
     unsafe { event.as_ref() }.r#type() == NSEventType::LeftMouseDown
-}
-
-/// Returns whether a point on the screen is within an area.
-fn contains(area: NSRect, point: NSPoint) -> bool {
-    let offset = NSPoint::new(point.x - area.origin.x, point.y - area.origin.y);
-    (0.0..area.size.width).contains(&offset.x) && (0.0..area.size.height).contains(&offset.y)
 }
 
 /// Adds a view to the button that looks like the mark of macOS.

@@ -1,6 +1,8 @@
 //! Controls the Apple TVs on the local network from the menu bar of a Mac.
 
 #[cfg(target_os = "macos")]
+mod click;
+#[cfg(target_os = "macos")]
 mod glass;
 #[cfg(target_os = "macos")]
 mod menu_bar;

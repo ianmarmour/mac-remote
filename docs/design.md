@@ -83,7 +83,7 @@ The window stays above the windows of other applications, also while the user tu
 
 The application in front stays active while the remote is open, like with the Control Center. The remote only takes the keys. macOS allows that for an `NSPanel` that is created with a style for it, but not for other windows [[12]](#citations). `winit` 0.30 only creates plain windows, so the application steps in when macOS sets up the one of `winit`, and makes a panel out of it. `winit` 0.31 will have an option for that.
 
-On its first start, the application asks with an alert of macOS whether to open at login [[11]](#citations). This comes before the search for Apple TVs, for which macOS asks for permission with an alert of its own. The user can change the answer in the system settings, so the application has no setting for it. Opened at login, the application only shows its icon.
+On its first start, the application asks with an alert of macOS whether to open at login [[11]](#citations). This comes before the search for Apple TVs, for which macOS asks for permission with an alert of its own. The user can change the answer in the system settings, so the application has no setting for it. Opened at login, the application only shows its icon, and returns the focus if macOS activates it.
 
 #### Glass
 

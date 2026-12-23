@@ -137,6 +137,10 @@ impl MenuBar {
             ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         }
         if !self.is_open {
+            // At login, macOS may activate the application only after the window is gone.
+            if self.focus.is_active {
+                self.return_focus();
+            }
             return;
         }
         let opacity = interface.opacity(ctx, self.visibility, Instant::now());
@@ -146,9 +150,13 @@ impl MenuBar {
             self.is_open = false;
             controller.send(Command::Suspend);
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-            // Returns the focus if macOS activated the application, like after its start.
-            NSApplication::sharedApplication(self.main_thread).hide(None);
+            self.return_focus();
         }
+    }
+
+    /// Makes macOS activate the previous application if this one is active, like after its start.
+    fn return_focus(&self) {
+        NSApplication::sharedApplication(self.main_thread).hide(None);
     }
 
     /// Lets the interface follow the settings of the system.

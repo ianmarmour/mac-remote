@@ -327,6 +327,7 @@ quit
 echo "At login, the application only shows its icon."
 launch_at_login
 for message in "opened at login" "icon moved"; do expect "$message" "$message"; done
+expect_front Finder
 click_icon
 expect "window changed" Shown
 sleep 1

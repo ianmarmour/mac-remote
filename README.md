@@ -62,6 +62,25 @@ Pushing a tag such as `v1.2.3` that matches the version publishes a release, wit
 | `NOTARY_KEY_ID` | ID of the team key |
 | `NOTARY_ISSUER_ID` | Issuer ID of the team keys |
 
+### Mac App Store
+
+Run [Mac App Store](https://github.com/ianmarmour/mac-remote/actions/workflows/mac-app-store.yml) from `main`. The default `package` action signs the sandboxed app and saves `Mac-Remote.pkg` as an artifact. Choose `validate` to check it with Apple or `upload` to validate and then send it to App Store Connect. Each run uses the Cargo version and a separate build number. Only the upload option delivers a build. Choose the build and submit it for review in App Store Connect.
+
+Before validation or upload, register `io.github.ianmarmour.mac-remote` and create its macOS app record in App Store Connect. For a new version, update the workspace version in `Cargo.toml` and the lockfile.
+
+Restrict the `mac-app-store` GitHub environment to the `main` branch. Set its `APPLE_TEAM_ID` variable and store these values as environment secrets.
+
+| Secret | Content |
+| --- | --- |
+| `MAC_APP_CERTIFICATE` | Apple Distribution identity with its private key, exported as a Base64-encoded `.p12` |
+| `MAC_INSTALLER_CERTIFICATE` | Mac Installer Distribution identity with its private key, exported as a Base64-encoded `.p12` |
+| `MAC_CERTIFICATE_PASSWORD` | Shared export password for these two files |
+| `APP_STORE_KEY` | Contents of the App Store Connect Developer team key's `.p8` file |
+| `APP_STORE_KEY_ID` | Key ID |
+| `APP_STORE_ISSUER_ID` | Issuer ID |
+
+The last three secrets are only used for validation and upload. Keep all credentials outside the checkout. This build uses only [unrestricted sandbox entitlements](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles). TestFlight would also require a provisioning profile.
+
 ## Dependencies
 
 | Dependency | Version | Platform | Needed for |

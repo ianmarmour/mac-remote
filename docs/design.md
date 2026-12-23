@@ -35,6 +35,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - Discovery, pairing, and control of Apple TVs on the same local network.
 - Several paired Apple TVs, controlled one at a time.
 - An application bundle, signed, notarized, and published as a GitHub release.
+- A sandboxed installer for manual upload to the Mac App Store.
 
 ## Out of Scope
 
@@ -43,7 +44,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - Now-playing artwork and metadata, which need a second protocol (AirPlay 2) and a second pairing.
 - Apple TV (3rd generation) and earlier, HomePods, and televisions with AirPlay built in.
 - The media keys and the Now Playing controls of macOS, which only carry playback commands to the application that plays.
-- Mac App Store distribution, which needs a sandbox and a review by Apple.
+- Automatic submission for App Review or release on the Mac App Store.
 
 ## Design
 
@@ -175,6 +176,8 @@ One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0
 
 A version tag starts a workflow that builds the bundle for Apple silicon and Intel, signs it with a Developer ID and the hardened runtime, and sends it to the notary service of Apple [[7]](#citations). The answer is attached to the bundle, so that it also opens without a network connection. The workflow publishes the bundle only if macOS accepts it and it passes the smoke test. Other builds get an ad-hoc signature with the same runtime restrictions.
 
+The manual Mac App Store workflow signs the universal app with Apple Distribution and creates an installer with Mac Installer Distribution. The sandbox allows incoming and outgoing network traffic for Bonjour discovery and control. It keeps settings in the app container, so users switching from the GitHub release may need to pair again.
+
 ### Alternatives Considered
 
 - **Media Remote Protocol over AirPlay 2**: adds now-playing metadata, but needs an RTSP control channel, a protobuf data channel, and a second pairing for the same buttons.
@@ -191,6 +194,7 @@ A version tag starts a workflow that builds the bundle for Apple silicon and Int
 - `settings.json` holds the private keys. **Risk**: any process running as the user can read it and control the paired Apple TVs. Mode `0600` keeps other users out, and removing the Mac under Settings › Remotes and Devices on the Apple TV revokes the key.
 - Codes, keys, and typed text are never logged. The log accepts messages only from the application and the protocol library, not from the window toolkit.
 - The signing certificate and the key for the notary service are secrets of the repository. The workflow reads them only after it compiled all dependencies. **Risk**: whoever can push a tag can sign a release. Apple can revoke the certificate and the notarization.
+- The store job signs on a separate runner. Its environment limits access to `main`. Review workflow and packaging changes carefully because the App Store Connect team key can upload builds for every app on the team.
 - Decoders bound every length and nesting depth, because the network is untrusted.
 - macOS 15 and later ask for local network access on first launch [[5]](#citations). Denial leaves the device list empty, so the empty state names the setting.
 

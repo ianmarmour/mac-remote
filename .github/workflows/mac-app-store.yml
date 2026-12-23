@@ -1,0 +1,96 @@
+name: Mac App Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do with the signed installer
+        type: choice
+        options: [package, validate, upload]
+        default: package
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - run: packaging/bundle.sh
+      - id: name
+        run: echo "artifact=store-bundle-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: target/bundle/Mac-Remote.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  # Use a fresh runner so no build scripts run on the machine that handles the keys.
+  sign:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    environment: mac-app-store
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Unpack this run's universal app
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name "$ARTIFACT" --dir target/download
+          ditto -x -k target/download/Mac-Remote.zip target/bundle
+        env:
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+          GH_TOKEN: ${{ github.token }}
+      - name: Sign the sandboxed app and installer
+        run: packaging/app-store.sh
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          MAC_APP_CERTIFICATE: ${{ secrets.MAC_APP_CERTIFICATE }}
+          MAC_INSTALLER_CERTIFICATE: ${{ secrets.MAC_INSTALLER_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Mac-Remote-${{ github.run_number }}.${{ github.run_attempt }}
+          path: target/bundle/Mac-Remote.pkg
+          if-no-files-found: error
+          retention-days: 7
+      - name: Validate or upload the package with App Store Connect
+        if: inputs.action == 'validate' || inputs.action == 'upload'
+        env:
+          ACTION: ${{ inputs.action }}
+          APP_STORE_KEY: ${{ secrets.APP_STORE_KEY }}
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+        run: |
+          set -u
+          : "${APP_STORE_KEY:?}" "${APP_STORE_KEY_ID:?}" "${APP_STORE_ISSUER_ID:?}"
+          [[ $APP_STORE_KEY_ID =~ ^[A-Z0-9]+$ ]]
+          umask 077
+          export API_PRIVATE_KEYS_DIR
+          API_PRIVATE_KEYS_DIR=$(mktemp -d "$RUNNER_TEMP/app-store.XXXXXXXX")
+          key="$API_PRIVATE_KEYS_DIR/AuthKey_$APP_STORE_KEY_ID.p8"
+          trap 'rm -f "$key"; rmdir "$API_PRIVATE_KEYS_DIR"' EXIT
+          printf '%s\n' "$APP_STORE_KEY" > "$key"
+          unset APP_STORE_KEY
+          args=(-f target/bundle/Mac-Remote.pkg -t macos --apiKey "$APP_STORE_KEY_ID" --apiIssuer "$APP_STORE_ISSUER_ID")
+          xcrun altool --validate-app "${args[@]}"
+          if [ "$ACTION" = upload ]; then
+            xcrun altool --upload-app "${args[@]}"
+          fi

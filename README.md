@@ -34,7 +34,7 @@ An Apple TV that is missing or can't be paired has one of these causes:
 - The AirPlay settings of the Apple TV only let people in its home connect.
 - The Apple TV has a new name. Pair it again.
 
-To keep the icon in the menu bar after a restart, add Mac Remote in System Settings › General › Login Items. To quit, right-click the icon.
+The first time an Apple TV is connected, the remote offers to open Mac Remote at login. Right-click the icon to change that later, or to quit.
 
 To remove a Mac, open Remotes and Devices in the settings of the Apple TV.
 

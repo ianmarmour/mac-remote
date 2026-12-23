@@ -5,6 +5,8 @@ mod click;
 #[cfg(target_os = "macos")]
 mod glass;
 #[cfg(target_os = "macos")]
+mod login;
+#[cfg(target_os = "macos")]
 mod menu_bar;
 #[cfg(target_os = "macos")]
 mod session;
@@ -17,7 +19,7 @@ use std::{
     fs::{self, File},
     panic,
     path::Path,
-    process::Command,
+    process,
     sync::Mutex,
 };
 
@@ -28,6 +30,8 @@ use eframe::{
     App, CreationContext, Frame, NativeOptions,
     egui::{Ui, ViewportBuilder},
 };
+#[cfg(target_os = "macos")]
+use mac_remote::controller::{AtLogin, Command};
 use mac_remote::{
     controller::Controller,
     interface::{Interface, WINDOW_SIZE},
@@ -100,6 +104,10 @@ impl MacRemote {
         let controller = Controller::start(settings, computer_name(), move || {
             ctx.request_repaint();
         });
+        #[cfg(target_os = "macos")]
+        if login::is_enabled() {
+            controller.send(Command::SetAtLogin(AtLogin::Open));
+        }
         Ok(Self {
             interface: Interface::new(&context.egui_ctx),
             _discovery: controller.search()?,
@@ -126,6 +134,10 @@ impl App for MacRemote {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         let snapshot = self.controller.snapshot();
         for command in self.interface.show(ui, &snapshot) {
+            #[cfg(target_os = "macos")]
+            if let Command::SetAtLogin(choice) = command {
+                self.menu_bar.set_login(choice);
+            }
             self.controller.send(command);
         }
         #[cfg(target_os = "macos")]
@@ -152,7 +164,7 @@ fn start_log(path: &Path) -> std::io::Result<()> {
 
 /// Returns the name the owner gave this Mac.
 fn computer_name() -> String {
-    Command::new("scutil")
+    process::Command::new("scutil")
         .args(["--get", "ComputerName"])
         .output()
         .ok()

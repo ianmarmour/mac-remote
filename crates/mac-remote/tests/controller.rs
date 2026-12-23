@@ -12,7 +12,9 @@ use companion::{
     fake::{FakeAppleTv, Received},
 };
 use mac_remote::{
-    controller::{Access, Command, Controller, Link, PairingStep, Remote, Snapshot, Stage},
+    controller::{
+        Access, AtLogin, Command, Controller, Link, PairingStep, Remote, Snapshot, Stage,
+    },
     settings::SettingsFile,
 };
 use tempfile::{TempDir, tempdir};
@@ -298,4 +300,20 @@ fn buttons_reach_the_device_quickly() {
     durations.sort();
     let p99 = durations[PRESSES * 99 / 100];
     assert!(p99 < LIMIT, "p99 is {p99:?}");
+}
+
+#[test]
+fn the_controller_offers_to_open_at_login_until_the_user_decides() {
+    let (directory, device) = (tempdir().unwrap(), FakeAppleTv::start());
+    let controller = start(&directory, &device, PairingSupport::Available);
+    assert!(!wait_for_list(&controller, Access::Unpaired).offers_login);
+    drop(controller);
+    let controller = connect(&directory, &device);
+    assert!(controller.snapshot().offers_login);
+    controller.send(Command::SetAtLogin(AtLogin::StayClosed));
+    wait(&controller, |snapshot| !snapshot.offers_login);
+    drop(controller);
+    let controller = start(&directory, &device, PairingSupport::Available);
+    wait_for_remote(&controller, |remote| remote.power.is_some());
+    assert!(!controller.snapshot().offers_login);
 }

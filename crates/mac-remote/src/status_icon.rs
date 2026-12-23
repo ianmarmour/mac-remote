@@ -1,10 +1,21 @@
 //! The icon in the menu bar.
 
-use std::{error::Error, ptr::NonNull, sync::mpsc::Receiver, time::Duration};
+use std::{
+    error::Error,
+    ptr::NonNull,
+    sync::{
+        Arc,
+        mpsc::{Receiver, channel},
+    },
+    time::Duration,
+};
 
 use block2::RcBlock;
 use eframe::{egui::Context, icon_data};
-use mac_remote::panel::{Click, Visibility};
+use mac_remote::{
+    controller::AtLogin,
+    panel::{Click, Visibility},
+};
 use objc2::{MainThreadOnly, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSColor, NSEvent, NSEventMask, NSEventType, NSScreen, NSStatusBarButton,
@@ -13,12 +24,13 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuId, PredefinedMenuItem},
 };
 
 use crate::{
     APP_NAME,
     click::{self, Report, Reporter},
+    login,
     session::Sessions,
 };
 
@@ -45,6 +57,10 @@ pub struct StatusIcon {
     mark: Mark,
     /// Receives clicks.
     clicks: Receiver<Report>,
+    /// Shows whether macOS opens the application at login.
+    login: CheckMenuItem,
+    /// Receives a message for each change of the item.
+    login_changes: Receiver<()>,
     /// Reports clicks on other applications for as long as it exists.
     _monitor: Option<Retained<AnyObject>>,
 }
@@ -93,10 +109,11 @@ impl StatusIcon {
         let image = icon_data::from_png_bytes(ICON)?;
         let image = Icon::from_rgba_with_scale(image.rgba, image.width, image.height, ICON_SCALE)?;
         let quit = PredefinedMenuItem::quit(Some(&format!("Quit {APP_NAME}")));
+        let login = CheckMenuItem::new("Open at Login", true, login::is_enabled(), None);
         let icon = TrayIconBuilder::new()
             .with_icon_templated(image)
             .with_tooltip(APP_NAME)
-            .with_menu(Box::new(Menu::with_items(&[&quit])?))
+            .with_menu(Box::new(Menu::with_items(&[&login, &quit])?))
             .with_menu_on_left_click(false)
             .build()?;
         let item = icon.ns_status_item().ok_or("the icon has no place")?;
@@ -118,6 +135,8 @@ impl StatusIcon {
             button,
             mark,
             clicks,
+            login_changes: report_login(login.id().clone(), ctx.clone()),
+            login,
             _monitor: monitor,
         })
     }
@@ -125,6 +144,23 @@ impl StatusIcon {
     /// Returns the clicks since the last call.
     pub fn clicks(&self) -> impl Iterator<Item = Report> {
         self.clicks.try_iter()
+    }
+
+    /// Returns what the user chose in the menu since the last call.
+    pub fn login_choices(&self) -> Vec<AtLogin> {
+        let choice = |()| {
+            if self.login.is_checked() {
+                AtLogin::Open
+            } else {
+                AtLogin::StayClosed
+            }
+        };
+        self.login_changes.try_iter().map(choice).collect()
+    }
+
+    /// Shows in the menu whether macOS opens the application at login.
+    pub fn show_login(&self, is_enabled: bool) {
+        self.login.set_checked(is_enabled);
     }
 
     /// Marks the icon if the window is visible.
@@ -163,6 +199,19 @@ fn report_icon(reporter: Reporter) {
             reporter.report(Click::Icon);
         }
     }));
+}
+
+/// Reports every change of an item in the menu.
+fn report_login(item: MenuId, ctx: Context) -> Receiver<()> {
+    let (changes, receiver) = channel();
+    MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
+        if event.id == item {
+            // Fails only while the application quits.
+            let _ = changes.send(());
+            ctx.request_repaint();
+        }
+    })));
+    receiver
 }
 
 /// Reports clicks on anything that belongs to other applications. With sessions, that includes the

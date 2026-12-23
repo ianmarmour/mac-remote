@@ -32,12 +32,14 @@ pub enum SettingsError {
     Format(#[from] serde_json::Error),
 }
 
-/// The paired Apple TVs.
+/// The paired Apple TVs, and what the user decided.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// The Apple TV to connect to on launch.
     pub last_device: Option<DeviceName>,
+    /// Whether the user decided if the application opens at login.
+    pub login_decided: bool,
     /// The credentials of each paired Apple TV.
     pub devices: BTreeMap<DeviceName, Credentials>,
 }
@@ -120,6 +122,7 @@ mod tests {
         });
         Settings {
             last_device: Some("Living Room".into()),
+            login_decided: true,
             devices: BTreeMap::from([(
                 "Living Room".into(),
                 serde_json::from_value(credentials).unwrap(),

@@ -185,6 +185,9 @@ mod tests {
         /// Draws a few frames.
         fn settle(&mut self) {
             self.0.run_steps(SETTLE_FRAMES);
+            let output = self.0.output();
+            let (shapes, scale) = (output.shapes.clone(), output.pixels_per_point);
+            assert!(!self.0.ctx.tessellate(shapes, scale).is_empty());
         }
 
         /// Changes what the interface shows.
@@ -407,6 +410,15 @@ mod tests {
         assert_eq!(rows.len(), 5);
         for (_, rect) in rows {
             assert_eq!(rect.x_range(), Rangef::new(0.0, WINDOW_SIZE[0]));
+        }
+    }
+
+    #[test]
+    fn low_glass_has_smaller_corners() {
+        let mut window = Window::remote(|_| {});
+        window.update(|snapshot| snapshot.notice = Some("Something happened.".to_owned()));
+        for pane in window.panes() {
+            assert!(2.0 * pane.radius <= pane.rect.height());
         }
     }
 

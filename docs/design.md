@@ -83,7 +83,7 @@ The window is transparent and as small as its content, which floats over the des
 
 macOS draws the glass. The interface reports the position, corner radius, and opacity of each piece after every frame, and the application moves an `NSGlassEffectView` there [[8]](#citations). These views are in a second window right behind the one that `egui` draws on. It never takes the keyboard focus, because macOS 27 draws clearer glass in the window that has it, and symbols are hard to read on that. It also leaves room for the shadows around the glass, and lets clicks through. These views follow the Liquid Glass setting of the system and its setting to reduce transparency. A faint shade under each piece keeps the glass darker than the symbols on it, even over a white window. Before macOS 26, an `NSVisualEffectView` blurs the desktop instead.
 
-The interface draws the text, the symbols, and the highlights. The symbols are light in light and dark windows, like in the Control Center. The interface outlines every control if the system increases the contrast, and skips animations if the system reduces motion. macOS announces these two changes only to unsafe code, so the application checks them once a second while the window is visible.
+The interface draws the text, the symbols, the highlights, and the light on the edges of the glass, which macOS only draws in the window with the keyboard focus. The symbols are light in light and dark windows, like in the Control Center. The interface outlines every control if the system increases the contrast, and skips animations if the system reduces motion. macOS announces these two changes only to unsafe code, so the application checks them once a second while the window is visible.
 
 #### Device List
 

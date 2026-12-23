@@ -26,7 +26,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - **R9**: Add no more than 20 ms at p99 between an input event and the matching network write.
 - **R10**: Send no traffic outside the local network.
 - **R11**: Run on macOS 13 and later, on Apple silicon and Intel.
-- **R12**: Show and hide the remote with one click on an icon in the menu bar, and hide it with a click anywhere else outside the remote.
+- **R12**: Show and hide the remote with one click on an icon in the menu bar, and hide it with a click anywhere else outside the remote. Keep the application in front active.
 - **R13**: Open on a Mac with the default security settings.
 - **R14**: Look like a part of macOS, and follow its settings for Liquid Glass, transparency, contrast, and motion.
 - **R15**: Ask on the first start whether to open at login, and only show the icon then.
@@ -79,7 +79,9 @@ The application has an icon in the menu bar and none in the Dock. A click shows 
 
 The icon has the same highlight as the ones of macOS while the window is visible, because macOS draws it. Up to macOS 26, that is a property of the button. Since macOS 27, it belongs to a session that starts with a click on the icon and that the application ends [[9]](#citations). A right click also starts one, which the application leaves to the menu. During a session, macOS reports further clicks on the icon only as clicks on another application. It can also end a session on its own, which doesn't hide the remote. The remote opens without a click when the application starts, so the application draws a substitute then.
 
-The window stays above the windows of other applications, also while the user turns to them with the keyboard. A click on the icon, on another application, or between the pieces of glass fades it out within 0.3 seconds. A click on the glass never does, whatever macOS reports it as. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again, but it looks connected right away.
+The window stays above the windows of other applications, also while the user turns to them with the keyboard. A click on the icon, on another application, or between the pieces of glass fades it out within 0.3 seconds. A click on the glass never does, whatever macOS reports it as. Hiding closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again, but it looks connected right away.
+
+The application in front stays active while the remote is open, like with the Control Center. The remote only takes the keys. macOS allows that for an `NSPanel` that is created with a style for it, but not for other windows [[12]](#citations). `winit` 0.30 only creates plain windows, so the application steps in when macOS sets up the one of `winit`, and makes a panel out of it. `winit` 0.31 will have an option for that.
 
 On its first start, the application asks with an alert of macOS whether to open at login [[11]](#citations). This comes before the search for Apple TVs, for which macOS asks for permission with an alert of its own. The user can change the answer in the system settings, so the application has no setting for it. Opened at login, the application only shows its icon.
 
@@ -219,7 +221,7 @@ The manual Mac App Store workflow signs the universal app with Apple Distributio
 | Integration | Library and controller against an in-process fake Apple TV: pairing, wrong code, commands, dropped connection | R2–R8 |
 | Integration | Time from command to receipt over loopback | R9 |
 | Interoperability, manual | Application against the `pyatv` fake device, found over mDNS | R1–R8 |
-| Smoke | On Apple silicon runners with macOS 26 and 27, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and the desktop, fades out, and stays when the focus changes. The first start asks whether to open at login, and only the icon appears then. Intel is built, not run | R1, R11, R12, R15 |
+| Smoke | On Apple silicon runners with macOS 26 and 27, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and the desktop, fades out, and stays when the focus changes. The application in front stays active meanwhile. The first start asks whether to open at login, and only the icon appears then. Intel is built, not run | R1, R11, R12, R15 |
 | Release | The signed bundle passes the assessment of macOS and the smoke test before it is published | R11, R13 |
 | Review | Only discovery and the session open sockets | R10 |
 
@@ -315,3 +317,4 @@ Every message has an identifier `_i`, a type `_t` (1 event, 2 request, 3 respons
 9. [Apple developer documentation: `expandedInterfaceDelegate`](https://developer.apple.com/documentation/appkit/nsstatusitem/expandedinterfacedelegate)
 10. [WWDC26: Modernize your AppKit app](https://developer.apple.com/videos/play/wwdc2026/289/)
 11. [Apple developer documentation: `SMAppService`](https://developer.apple.com/documentation/servicemanagement/smappservice)
+12. [Apple developer documentation: `nonactivatingPanel`](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/nonactivatingpanel)

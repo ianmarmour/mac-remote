@@ -9,6 +9,8 @@ mod login;
 #[cfg(target_os = "macos")]
 mod menu_bar;
 #[cfg(target_os = "macos")]
+mod overlay;
+#[cfg(target_os = "macos")]
 mod session;
 #[cfg(target_os = "macos")]
 mod status_icon;
@@ -41,6 +43,8 @@ use mac_remote::{
 use menu_bar::MenuBar;
 #[cfg(target_os = "macos")]
 use objc2_foundation::MainThreadMarker;
+#[cfg(target_os = "macos")]
+use tracing::warn;
 use tracing::{error, info, level_filters::LevelFilter};
 use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -70,6 +74,10 @@ fn run(home: &Path) -> Result<(), Box<dyn Error>> {
         .with_maximize_button(false);
     #[cfg(target_os = "macos")]
     let viewport = MenuBar::attach(viewport);
+    #[cfg(target_os = "macos")]
+    if let Err(error) = overlay::prepare() {
+        warn!(error, "the window stays a plain one");
+    }
     let options = NativeOptions {
         viewport,
         ..NativeOptions::default()

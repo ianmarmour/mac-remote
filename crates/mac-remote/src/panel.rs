@@ -4,6 +4,15 @@ use eframe::egui::{Pos2, Rect, pos2};
 
 use crate::interface::WINDOW_SIZE;
 
+/// Where the user clicked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Click {
+    /// The icon in the menu bar.
+    Icon,
+    /// Anything that is neither the icon nor on the glass in the window.
+    Elsewhere,
+}
+
 /// Whether the window is visible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
@@ -14,11 +23,11 @@ pub enum Visibility {
 }
 
 impl Visibility {
-    /// Returns what follows from a click on the icon.
-    pub fn toggled(self) -> Self {
-        match self {
-            Self::Shown => Self::Hidden,
-            Self::Hidden => Self::Shown,
+    /// Returns what follows from a click.
+    pub fn after(self, click: Click) -> Self {
+        match (self, click) {
+            (Self::Hidden, Click::Icon) => Self::Shown,
+            (Self::Hidden, Click::Elsewhere) | (Self::Shown, _) => Self::Hidden,
         }
     }
 }
@@ -37,6 +46,20 @@ mod tests {
     use eframe::egui::vec2;
 
     use super::*;
+
+    #[test]
+    fn any_click_hides_the_window_but_only_the_icon_shows_it() {
+        assert_eq!(Visibility::Hidden.after(Click::Icon), Visibility::Shown);
+        assert_eq!(
+            Visibility::Hidden.after(Click::Elsewhere),
+            Visibility::Hidden
+        );
+        assert_eq!(Visibility::Shown.after(Click::Icon), Visibility::Hidden);
+        assert_eq!(
+            Visibility::Shown.after(Click::Elsewhere),
+            Visibility::Hidden
+        );
+    }
 
     #[test]
     fn the_window_stays_on_the_screen() {

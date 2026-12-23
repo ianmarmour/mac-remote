@@ -1,41 +1,19 @@
-//! The icon in the menu bar, and the window under it.
+//! The window under the icon in the menu bar.
 
-use std::{
-    error::Error,
-    sync::mpsc::{Receiver, channel},
-    time::Duration,
-};
+use std::{error::Error, time::Duration};
 
-use eframe::{
-    egui::{Context, Rect, ViewportBuilder, ViewportCommand, pos2, vec2},
-    icon_data,
-};
+use eframe::egui::{Context, Rect, ViewportBuilder, ViewportCommand, pos2, vec2};
 use mac_remote::{
     controller::{Command, Controller},
     interface::Interface,
-    panel::{self, Visibility},
+    panel::{self, Click, Visibility},
 };
-use objc2::{MainThreadOnly, rc::Retained};
-use objc2_app_kit::{
-    NSApplication, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSScreen, NSTitlePosition,
-    NSView, NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode,
-};
+use objc2::rc::Retained;
+use objc2_app_kit::{NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavior};
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
 use tracing::{debug, info};
-use tray_icon::{
-    Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, PredefinedMenuItem},
-};
 
-use crate::{APP_NAME, glass::GlassLayer};
-
-/// The icon, whose color macOS adapts to the menu bar.
-const ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
-/// The number of pixels per point in the icon.
-const ICON_SCALE: f64 = 2.0;
-
-/// How visible the mark on the icon is, from 0 to 1.
-const HIGHLIGHT_OPACITY: f64 = 0.12;
+use crate::{APP_NAME, glass::GlassLayer, status_icon::StatusIcon};
 
 /// How often to look for changes to the system settings while the window is visible.
 const SETTINGS_INTERVAL: Duration = Duration::from_secs(1);
@@ -51,16 +29,14 @@ struct Place {
     screen: Rect,
 }
 
-/// The icon in the menu bar, which shows and hides the window.
+/// The window, which clicks on the icon in the menu bar and elsewhere show and hide.
 pub struct MenuBar {
     /// The icon.
-    icon: TrayIcon,
-    /// Marks the icon while the window is visible.
-    highlight: Retained<NSView>,
-    /// Receives clicks on the icon.
-    clicks: Receiver<()>,
-    /// Whether the window is visible.
+    icon: StatusIcon,
+    /// Whether the window should be visible.
     visibility: Visibility,
+    /// Whether the window is on the screen, where it stays until it has faded out.
+    is_open: bool,
     /// The window.
     window: Retained<NSWindow>,
     /// The glass in the window.
@@ -75,31 +51,7 @@ impl MenuBar {
     /// Adds the icon, and prepares the window for its place under it.
     pub fn new(ctx: &Context) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let main_thread = MainThreadMarker::new().ok_or("this is not the main thread")?;
-        let (sender, clicks) = channel();
-        let ctx = ctx.clone();
-        TrayIconEvent::set_event_handler(Some(move |event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                // Fails only while the application quits.
-                let _ = sender.send(());
-                ctx.request_repaint();
-            }
-        }));
-
-        let image = icon_data::from_png_bytes(ICON)?;
-        let icon = Icon::from_rgba_with_scale(image.rgba, image.width, image.height, ICON_SCALE)?;
-        let quit = PredefinedMenuItem::quit(Some(&format!("Quit {APP_NAME}")));
-        let icon = TrayIconBuilder::new()
-            .with_icon_templated(icon)
-            .with_tooltip(APP_NAME)
-            .with_menu(Box::new(Menu::with_items(&[&quit])?))
-            .with_menu_on_left_click(false)
-            .build()?;
-
+        let icon = StatusIcon::new(ctx, main_thread)?;
         let window = NSApplication::sharedApplication(main_thread)
             .windows()
             .into_iter()
@@ -114,13 +66,11 @@ impl MenuBar {
         if let Some(place) = end_of_menu_bar(main_thread) {
             move_window(&window, place, main_thread);
         }
-        let highlight = highlight(&icon, main_thread).ok_or("the icon has no button")?;
         Ok(Self {
             icon,
-            highlight,
-            clicks,
             // Shows the user where the application is.
             visibility: Visibility::Shown,
+            is_open: true,
             glass: GlassLayer::new(window.clone(), main_thread),
             window,
             place: None,
@@ -140,31 +90,33 @@ impl MenuBar {
             .with_always_on_top()
     }
 
-    /// Shows or hides the window after a click on the icon. The Apple TV stays connected only while
-    /// the window is visible.
-    pub fn update(&mut self, ctx: &Context, controller: &Controller) {
+    /// Shows or hides the window after a click. The Apple TV stays connected only while the window is
+    /// on the screen.
+    pub fn update(&mut self, ctx: &Context, interface: &Interface, controller: &Controller) {
         self.follow_icon(ctx);
-        if self.clicks.try_iter().count() == 0 {
+        for click in self.icon.clicks() {
+            self.visibility = follow(self.visibility, click);
+        }
+        self.icon.show(self.visibility);
+        if self.visibility == Visibility::Shown && !self.is_open {
+            self.is_open = true;
+            controller.send(Command::Resume);
+            NSApplication::sharedApplication(self.main_thread).unhide(None);
+            ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        }
+        if !self.is_open {
             return;
         }
-        self.visibility = self.visibility.toggled();
-        info!(visibility = ?self.visibility, "window changed");
-        self.highlight
-            .setHidden(self.visibility == Visibility::Hidden);
-        let application = NSApplication::sharedApplication(self.main_thread);
-        match self.visibility {
-            Visibility::Shown => {
-                controller.send(Command::Resume);
-                application.unhide(None);
-                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-                ctx.send_viewport_cmd(ViewportCommand::Focus);
-            }
-            Visibility::Hidden => {
-                controller.send(Command::Suspend);
-                ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-                // Returns the keyboard to the application that had it before.
-                application.hide(None);
-            }
+        let opacity = interface.opacity(ctx, self.visibility);
+        self.window.setAlphaValue(opacity.into());
+        self.glass.set_opacity(opacity);
+        if opacity == 0.0 {
+            self.is_open = false;
+            controller.send(Command::Suspend);
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            // Returns the keyboard to the application that had it before.
+            NSApplication::sharedApplication(self.main_thread).hide(None);
         }
     }
 
@@ -176,9 +128,14 @@ impl MenuBar {
         }
     }
 
-    /// Shows the glass under the last frame of the interface, and fits the window to it.
+    /// Shows the glass under the last frame of the interface, and fits the window to it. A click next
+    /// to the glass hides the window, even if macOS considers it part of the window.
     pub fn show_glass(&mut self, ctx: &Context, interface: &Interface) {
         let panes = interface.panes(ctx);
+        if interface.is_missed(ctx, &panes) {
+            self.visibility = follow(self.visibility, Click::Elsewhere);
+            ctx.request_repaint();
+        }
         self.glass.update(panes, interface.height());
     }
 
@@ -197,41 +154,23 @@ impl MenuBar {
 
     /// Returns where the icon is, once macOS has placed it at the top of a screen.
     fn locate_icon(&self) -> Option<Place> {
-        let button = self.icon.ns_status_item()?.button(self.main_thread)?;
-        let window = button.window()?;
+        let (icon, screen) = self.icon.locate()?;
         let height = main_screen(self.main_thread)?.frame().size.height;
         let place = Place {
-            icon: from_app_kit(window.frame(), height),
-            screen: from_app_kit(window.screen()?.frame(), height),
+            icon: from_app_kit(icon, height),
+            screen: from_app_kit(screen.frame(), height),
         };
         (place.icon.bottom() < place.screen.center().y).then_some(place)
     }
 }
 
-/// Adds a mark to the icon that looks like the one on icons of macOS with an open menu. Since macOS 27,
-/// the button of the icon doesn't draw it for windows.
-fn highlight(icon: &TrayIcon, main_thread: MainThreadMarker) -> Option<Retained<NSView>> {
-    let button = icon.ns_status_item()?.button(main_thread)?;
-    let frame = button.bounds();
-    let capsule = NSBox::initWithFrame(NSBox::alloc(main_thread), frame);
-    capsule.setBoxType(NSBoxType::Custom);
-    capsule.setTitlePosition(NSTitlePosition::NoTitle);
-    capsule.setBorderWidth(0.0);
-    capsule.setCornerRadius(frame.size.height / 2.0);
-    capsule.setFillColor(&NSColor::labelColor());
-    // macOS doesn't draw a box that is translucent itself until its color changes.
-    let highlight = NSView::initWithFrame(NSView::alloc(main_thread), frame);
-    highlight.setAlphaValue(HIGHLIGHT_OPACITY);
-    highlight.addSubview(&capsule);
-    for view in [&*highlight, &**capsule] {
-        view.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
+/// Returns whether the window should be visible after a click.
+fn follow(visibility: Visibility, click: Click) -> Visibility {
+    let next = visibility.after(click);
+    if next != visibility {
+        info!(visibility = ?next, ?click, "window changed");
     }
-    // The view that receives the clicks stays on top.
-    button.addSubview_positioned_relativeTo(&highlight, NSWindowOrderingMode::Below, None);
-    Some(highlight)
+    next
 }
 
 /// Returns the screen that all positions refer to.

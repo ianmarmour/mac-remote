@@ -87,4 +87,4 @@ jobs:
           name: application
           path: |
             target/bundle/Mac-Remote.zip
-            target/bundle/window.png
+            target/bundle/*.png

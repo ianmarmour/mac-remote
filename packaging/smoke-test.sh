@@ -241,8 +241,13 @@ expect "window changed" Hidden
 sleep 1
 
 echo "The menu changes whether the application opens at login."
+changes=$(grep -c "window changed" "$log")
 for choice in Open StayClosed; do
   choose_first_item
   expect "login item" "login item changed choice=$choice"
   sleep 1
 done
+if (($(grep -c "window changed" "$log") != changes)); then
+  echo "a right click on the icon also shows the remote"
+  exit 1
+fi

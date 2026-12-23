@@ -547,6 +547,26 @@ mod tests {
     }
 
     #[test]
+    fn the_window_also_fades_out_after_a_pause() {
+        let mut window = Window::remote(|_| {});
+        let opacity = |window: &mut Window, visibility| {
+            window.0.step();
+            let state = window.0.state();
+            state.interface.opacity(&window.0.ctx, visibility)
+        };
+        assert_eq!(opacity(&mut window, Visibility::Shown), 1.0);
+        // Nothing moves until a click, which asks for the next frame.
+        let time = window.0.ctx.input(|input| input.time);
+        window.0.input_mut().time = Some(time + 5.0);
+        window.0.ctx.request_repaint();
+        let first = opacity(&mut window, Visibility::Hidden);
+        window.0.input_mut().time = None;
+        let second = opacity(&mut window, Visibility::Hidden);
+        assert_eq!(first, 1.0);
+        assert!((0.5..1.0).contains(&second), "{second}");
+    }
+
+    #[test]
     fn low_glass_has_smaller_corners() {
         let mut window = Window::remote(|_| {});
         window.update(|snapshot| snapshot.notice = Some("Something happened.".to_owned()));

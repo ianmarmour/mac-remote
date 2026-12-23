@@ -104,6 +104,9 @@ function run() {
 SCRIPT
 }
 
+# The system of the runner may reduce motion, which skips the animations.
+defaults write com.apple.universalaccess reduceMotion -bool false || true
+
 dns-sd -R "$name" _companion-link._tcp local 49152 rpMd=AppleTV14,1 rpFl=0x36782 >/dev/null &
 advertisement=$!
 trap 'quit; kill $advertisement' EXIT
@@ -169,4 +172,9 @@ click 0 300 200 500
 expect "window changed" Hidden
 wait $watcher
 cat opacity.txt
-grep -E "^1.00 0\..* gone$" opacity.txt
+if [[ $(grep "appearance changed" "$log" | tail -1) == *"motion: Reduced"* ]]; then
+  echo "The system still reduces motion, so there is no animation."
+  grep -x "1.00 gone" opacity.txt
+else
+  grep -E "^1.00 0\..* gone$" opacity.txt
+fi

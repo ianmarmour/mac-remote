@@ -12,6 +12,7 @@ mod theme;
 mod widgets;
 
 use eframe::egui::{Align, CentralPanel, Context, Frame, Id, Layout, Margin, RichText, Ui};
+use tracing::info;
 
 use crate::{
     controller::{Command, Snapshot, Stage},
@@ -56,6 +57,7 @@ impl Interface {
     /// Follows how the system wants the window to look.
     pub fn follow(&mut self, ctx: &Context, appearance: Appearance) {
         if self.appearance != appearance {
+            info!(?appearance, "appearance changed");
             self.appearance = appearance;
             theme::apply(ctx, appearance);
         }

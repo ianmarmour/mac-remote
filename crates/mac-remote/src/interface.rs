@@ -21,8 +21,7 @@ use remote::RemoteScreen;
 pub use glass::Pane;
 pub use theme::{Appearance, Contrast, Glass, Motion};
 
-/// The size of the window's content. The window is transparent around the glass, and the lower part
-/// is empty most of the time.
+/// The largest size of the window's content. The window is transparent around the glass.
 pub const WINDOW_SIZE: [f32; 2] = [320.0, 680.0];
 
 /// Draws the window and collects what the user asks for.
@@ -65,6 +64,8 @@ impl Interface {
         glass::take(ui.ctx());
         let frame = Frame::new().inner_margin(Margin::same(theme::MARGIN));
         CentralPanel::default().frame(frame).show(ui, |ui| {
+            // The window may be smaller until it fits the glass of this frame.
+            ui.set_max_height(WINDOW_SIZE[1] - 2.0 * f32::from(theme::MARGIN));
             if !matches!(snapshot.stage, Stage::Controlling(_)) {
                 self.remote = RemoteScreen::default();
                 ui.ctx().plugin::<RemoteKeys>().lock().mode = KeyMode::Interface;
@@ -95,6 +96,12 @@ impl Interface {
         });
         commands
     }
+}
+
+/// Returns the height of a window that fits some glass.
+pub fn height(panes: &[Pane]) -> f32 {
+    let bottom = panes.iter().map(|pane| pane.rect.bottom());
+    (bottom.fold(0.0, f32::max) + f32::from(theme::MARGIN)).ceil()
 }
 
 /// Tells the user about a problem, if there is one.
@@ -431,6 +438,29 @@ mod tests {
                 assert!(window.panes().iter().all(|pane| pane.opacity == 1.0));
             }
         }
+    }
+
+    #[test]
+    fn the_window_fits_the_glass() {
+        let mut window = Window::remote(|_| {});
+        let remote = height(window.panes());
+        window.update_remote(|remote| remote.text = TextFocus::Focused("Ted".to_owned()));
+        let with_text = height(window.panes());
+        assert!(remote < with_text && with_text < WINDOW_SIZE[1]);
+
+        // A list that is too long scrolls, even if the window was small before.
+        let mut window = Window::open(Stage::Choosing);
+        window.0.set_size(vec2(WINDOW_SIZE[0], 100.0));
+        window.update(|snapshot| {
+            snapshot.devices = (0..20)
+                .map(|number| ListedDevice {
+                    name: format!("Room {number}").as_str().into(),
+                    model: "Apple TV",
+                    access: Access::Paired,
+                })
+                .collect();
+        });
+        assert_eq!(height(window.panes()), WINDOW_SIZE[1]);
     }
 
     #[test]

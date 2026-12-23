@@ -14,6 +14,8 @@ use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
 /// The glass under the interface.
 pub struct GlassLayer {
+    /// The window.
+    window: Retained<NSWindow>,
     /// Holds the views, below the one that the interface is drawn on.
     container: Retained<NSView>,
     /// What each piece looked like in the last frame, and its view.
@@ -34,7 +36,7 @@ enum View {
 
 impl GlassLayer {
     /// Prepares a window for glass.
-    pub fn new(window: &NSWindow, main_thread: MainThreadMarker) -> Option<Self> {
+    pub fn new(window: Retained<NSWindow>, main_thread: MainThreadMarker) -> Option<Self> {
         let content = window.contentView()?;
         // The content fills the window's frame, which only this call reaches without unsafe code.
         let button = window.standardWindowButton(NSWindowButton::CloseButton)?;
@@ -55,6 +57,7 @@ impl GlassLayer {
             None => Glass::Blurred,
         };
         Some(Self {
+            window,
             container,
             views: HashMap::new(),
             glass,
@@ -81,8 +84,10 @@ impl GlassLayer {
         }
     }
 
-    /// Shows the glass of the latest frame instead of the one before.
-    pub fn update(&mut self, panes: Vec<Pane>) {
+    /// Shows the glass of the latest frame instead of the one before, in a window of the given
+    /// height.
+    pub fn update(&mut self, panes: Vec<Pane>, height: f32) {
+        self.resize(f64::from(height));
         self.views.retain(|id, (_, view)| {
             let is_used = panes.iter().any(|pane| pane.id == *id);
             if !is_used {
@@ -100,9 +105,22 @@ impl GlassLayer {
                 continue;
             }
             let view = View::new(self.glass, self.main_thread);
+            // Keeps the distance to the upper edge when the height of the window changes.
+            view.as_view()
+                .setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
             view.show(pane, height);
             self.container.addSubview(view.as_view());
             self.views.insert(pane.id, (pane, view));
+        }
+    }
+
+    /// Changes the height of the window, whose upper edge stays where it is.
+    fn resize(&self, height: f64) {
+        let mut frame = self.window.frame();
+        if frame.size.height != height {
+            frame.origin.y += frame.size.height - height;
+            frame.size.height = height;
+            self.window.setFrame_display(frame, true);
         }
     }
 }

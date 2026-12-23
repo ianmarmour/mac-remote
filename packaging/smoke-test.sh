@@ -45,14 +45,25 @@ leave() {
   sleep 1
 }
 
-# Clicks where the log says that the icon is.
+# Prints the left, top, right, and bottom edges of the icon, which are in the log.
+icon() {
+  sed -nE 's/.*icon=\[\[([0-9.-]+) ([0-9.-]+)\] - \[([0-9.-]+) ([0-9.-]+)\]\].*/\1 \2 \3 \4/p' "$log" |
+    tail -1
+}
+
+# Clicks the icon.
 click_icon() {
-  local left top right bottom
-  read -r left top right bottom < <(
-    sed -nE 's/.*icon=\[\[([0-9.-]+) ([0-9.-]+)\] - \[([0-9.-]+) ([0-9.-]+)\]\].*/\1 \2 \3 \4/p' "$log" |
-      tail -1
-  )
-  click "$left" "$top" "$right" "$bottom"
+  local edges
+  read -ra edges < <(icon)
+  click "${edges[@]}"
+}
+
+# Clicks the window $1 points to the right of the center of the icon, and $2 points below the icon.
+click_window() {
+  local left right bottom
+  read -r left _ right bottom < <(icon)
+  click "$(bc <<<"$left + $1")" "$(bc <<<"$bottom + $2")" \
+    "$(bc <<<"$right + $1")" "$(bc <<<"$bottom + $2")"
 }
 
 # Clicks the center of the area with the given left, top, right, and bottom edges.
@@ -109,6 +120,20 @@ leave
 expect "window changed" Shown
 screencapture -x remote.png
 click_icon
+expect "window changed" Hidden
+
+echo "Clicks on the glass keep the remote open, also where nothing is drawn on it."
+sleep 1
+click_icon
+expect "window changed" Shown
+sleep 1
+click_window -60 100
+click_window -45 388
+sleep 1
+expect "window changed" Shown
+
+echo "A click between the pieces of glass hides the remote."
+click_window 0 55
 expect "window changed" Hidden
 
 echo "A click on the desktop hides the remote."

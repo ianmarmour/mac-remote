@@ -2,7 +2,7 @@
 
 Controls the Apple TVs on the local network from the menu bar of a Mac.
 
-<img src="docs/images/remote.png" alt="The remote" width="320">
+<img src="docs/images/remote.png" alt="The remote under its icon in the menu bar" width="500">
 
 ## Installation
 

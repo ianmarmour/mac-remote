@@ -78,7 +78,7 @@ The application has an icon in the menu bar and none in the Dock. A click shows 
 
 The icon has the same highlight as the ones of macOS while the window is visible, because macOS draws it. Up to macOS 26, that is a property of the button. Since macOS 27, it belongs to a session that starts with a click on the icon and that the application ends [[9]](#citations). During a session, macOS reports further clicks on the icon only as clicks on another application. It can also end a session on its own, which doesn't hide the remote. The remote opens without a click when the application starts, so the application draws a substitute then.
 
-The window stays above the windows of other applications, also while the user turns to them with the keyboard. A click on the icon, on another application, or between the pieces of glass fades it out within 0.3 seconds. A click on the glass never does, whatever macOS reports it as. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
+The window stays above the windows of other applications, also while the user turns to them with the keyboard. A click on the icon, on another application, or between the pieces of glass fades it out within 0.3 seconds. A click on the glass never does, whatever macOS reports it as. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again, but it looks connected right away.
 
 #### Glass
 
@@ -170,7 +170,11 @@ stateDiagram-v2
   Reconnecting --> Idle: user picks another device
 ```
 
-Reconnection retries after 1, 2, 4, 8, and then every 15 seconds. After 15 idle seconds the controller sends `FetchAttentionState`; no reply within 5 seconds counts as a lost connection. Commands sent during an outage are discarded, so they never replay. A text edit that a later one replaces is skipped.
+Reconnection retries after 1, 2, 4, 8, and then every 15 seconds. After 15 idle seconds the controller sends `FetchAttentionState`; no reply within 5 seconds counts as a lost connection. Commands sent during an outage are discarded, so they never replay.
+
+Connecting after a suspension usually takes less than a second. Until then, the snapshot shows the last known state, and the controller keeps commands for the Apple TV and sends them in order once it is connected. If the attempt fails or takes longer than 3 seconds, it discards them and shows that it is still connecting. A remote that was already offline when it was hidden shows that at once.
+
+While the user types, a text edit that a later one replaces is skipped.
 
 #### Data Model
 

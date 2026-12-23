@@ -191,7 +191,6 @@ fn a_suspended_connection_opens_only_on_request() {
     let (directory, device) = (tempdir().unwrap(), FakeAppleTv::start());
     let controller = connect(&directory, &device);
     controller.send(Command::Suspend);
-    wait_for_remote(&controller, |remote| remote.link == Link::Connecting);
     device.wait_for_connections(0);
     controller.send(Command::Button(Button::Select, ButtonState::Pressed));
 
@@ -203,9 +202,47 @@ fn a_suspended_connection_opens_only_on_request() {
     device.wait_for_connections(0);
 
     controller.send(Command::Resume);
-    wait_for_remote(&controller, |remote| remote.link == Link::Connected);
     controller.send(Command::Button(Button::Back, ButtonState::Pressed));
     assert_eq!(device.received(1), [Received::Button(5, 1)]);
+}
+
+#[test]
+fn a_remote_that_opens_again_looks_and_works_as_before() {
+    let (directory, device) = (tempdir().unwrap(), FakeAppleTv::start());
+    let controller = connect(&directory, &device);
+    let before = controller.snapshot();
+    controller.send(Command::Suspend);
+    device.wait_for_connections(0);
+    assert_eq!(controller.snapshot(), before);
+    controller.send(Command::Resume);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        controller.send(Command::Button(Button::PlayPause, state));
+        assert_eq!(controller.snapshot(), before);
+    }
+    let pressed = [Received::Button(14, 1), Received::Button(14, 2)];
+    assert_eq!(device.received(2), pressed);
+    assert_eq!(controller.snapshot(), before);
+}
+
+#[test]
+fn a_remote_that_opens_again_admits_a_slow_connection() {
+    let (directory, device) = (tempdir().unwrap(), FakeAppleTv::start());
+    let controller = connect(&directory, &device);
+    controller.send(Command::Suspend);
+    device.wait_for_connections(0);
+    device.freeze();
+    controller.send(Command::Resume);
+    wait_for_remote(&controller, |remote| remote.link == Link::Connecting);
+}
+
+#[test]
+fn a_remote_that_lost_its_connection_admits_it_when_it_opens_again() {
+    let (directory, device) = (tempdir().unwrap(), FakeAppleTv::start());
+    let controller = connect(&directory, &device);
+    drop(device);
+    wait_for_remote(&controller, |remote| remote.link == Link::Reconnecting);
+    controller.send(Command::Suspend);
+    wait_for_remote(&controller, |remote| remote.link == Link::Connecting);
 }
 
 #[test]

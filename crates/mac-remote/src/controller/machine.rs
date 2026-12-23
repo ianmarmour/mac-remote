@@ -29,6 +29,9 @@ const RETRY_DELAYS: [Duration; 5] = [
 /// How long a connection may be idle before it is checked.
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
+/// How long opening a connection again may take before the user should know about it.
+const RESUME_PATIENCE: Duration = Duration::from_secs(3);
+
 /// Something the controller reacts to.
 pub enum Input {
     /// The user asked for something.
@@ -87,6 +90,8 @@ struct Target {
     credentials: Credentials,
     /// The connection.
     connection: Connection,
+    /// What waits for the connection after a suspension, for as long as it should return soon.
+    resumption: Option<Resumption>,
     /// How many times connecting failed in a row.
     failures: usize,
     /// Whether a connection was established before.
@@ -109,6 +114,14 @@ enum Connection {
     Connected(Session, Instant),
 }
 
+/// What waits for the connection after a suspension.
+struct Resumption {
+    /// When to stop waiting.
+    deadline: Instant,
+    /// What to send to the Apple TV, in order.
+    commands: Vec<Command>,
+}
+
 /// Whether a connection was established before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum History {
@@ -126,6 +139,7 @@ impl Target {
             addresses,
             credentials,
             connection: Connection::Waiting(None),
+            resumption: None,
             failures: 0,
             history: History::New,
             power: None,
@@ -138,25 +152,57 @@ impl Target {
         let delay = RETRY_DELAYS[self.failures.min(RETRY_DELAYS.len() - 1)];
         self.failures += 1;
         self.connection = Connection::Waiting(Some(Instant::now() + delay));
+        self.resumption = None;
         self.text = TextFocus::Unfocused;
     }
 
-    /// Closes the connection, and starts over as if there never was one.
+    /// Closes the connection.
     fn suspend(&mut self) {
         self.connection = Connection::Suspended;
-        self.failures = 0;
+        self.resumption = None;
         self.history = History::New;
         self.text = TextFocus::Unfocused;
     }
 
+    /// Prepares for a new connection after a suspension.
+    fn resume(&mut self) {
+        if self.is_expected() {
+            self.resumption = Some(Resumption {
+                deadline: Instant::now() + RESUME_PATIENCE,
+                commands: Vec::new(),
+            });
+        }
+        self.connection = Connection::Waiting(None);
+        self.failures = 0;
+    }
+
+    /// Returns whether nothing speaks against a quick connection.
+    fn is_expected(&self) -> bool {
+        self.failures == 0 && !self.addresses.is_empty()
+    }
+
+    /// Returns whether commands reach the Apple TV, now or soon.
+    fn link(&self) -> Link {
+        match (&self.connection, self.history) {
+            (Connection::Connected(..), _) => Link::Connected,
+            // The user sees this first when the remote opens again.
+            (Connection::Suspended, _) if self.is_expected() => Link::Connected,
+            _ if self.resumption.is_some() => Link::Connected,
+            (_, History::New) => Link::Connecting,
+            (_, History::Established) => Link::Reconnecting,
+        }
+    }
+
     /// Returns when something must happen without any input.
     fn deadline(&self) -> Option<Instant> {
-        match &self.connection {
+        let connection = match &self.connection {
             Connection::Suspended => None,
             Connection::Waiting(retry) => *retry,
             Connection::Connecting => None,
             Connection::Connected(_, last_exchange) => Some(*last_exchange + HEARTBEAT_INTERVAL),
-        }
+        };
+        let resumption = self.resumption.as_ref().map(|wait| wait.deadline);
+        connection.into_iter().chain(resumption).min()
     }
 }
 
@@ -257,9 +303,14 @@ impl<F: Fn(Snapshot)> Machine<F> {
 
     /// Restores the connection, or checks that it still works.
     fn act_on_deadline(&mut self) {
-        let Activity::Controlling(target) = &self.activity else {
+        let Activity::Controlling(target) = &mut self.activity else {
             return;
         };
+        let is_late = |wait: &mut Resumption| wait.deadline <= Instant::now();
+        if target.resumption.take_if(is_late).is_some() {
+            info!(device = %target.name, "still not connected");
+            return;
+        }
         match target.connection {
             Connection::Waiting(_) => self.connect(),
             Connection::Suspended | Connection::Connecting => {}
@@ -286,6 +337,9 @@ impl<F: Fn(Snapshot)> Machine<F> {
     /// Carries out a command.
     fn obey(&mut self, command: Command) {
         self.notice = None;
+        let Some(command) = self.postpone(command) else {
+            return;
+        };
         match command {
             Command::Select(name) => self.select(&name),
             Command::SubmitCode(code) => self.submit(code),
@@ -304,6 +358,22 @@ impl<F: Fn(Snapshot)> Machine<F> {
                 }
             }
         }
+    }
+
+    /// Keeps a command for the Apple TV if the connection should return soon. Returns any other one.
+    fn postpone(&mut self, command: Command) -> Option<Command> {
+        let is_for_device = matches!(
+            command,
+            Command::Button(..) | Command::Touch(..) | Command::SetText(_)
+        );
+        if is_for_device
+            && let Activity::Controlling(target) = &mut self.activity
+            && let Some(resumption) = &mut target.resumption
+        {
+            resumption.commands.push(command);
+            return None;
+        }
+        Some(command)
     }
 
     /// Remembers an Apple TV, and connects to it if it is the one to control.
@@ -428,6 +498,7 @@ impl<F: Fn(Snapshot)> Machine<F> {
         match result {
             Ok(session) => {
                 target.connection = Connection::Connected(session, Instant::now());
+                let resumption = target.resumption.take();
                 target.failures = 0;
                 target.history = History::Established;
                 let name = target.name.clone();
@@ -435,6 +506,9 @@ impl<F: Fn(Snapshot)> Machine<F> {
                 if self.settings.last_device.as_ref() != Some(&name) {
                     self.settings.last_device = Some(name);
                     self.save();
+                }
+                for command in resumption.into_iter().flat_map(|wait| wait.commands) {
+                    self.obey(command);
                 }
                 self.describe();
             }
@@ -537,7 +611,7 @@ impl<F: Fn(Snapshot)> Machine<F> {
         if let Activity::Controlling(target) = &mut self.activity
             && matches!(target.connection, Connection::Suspended)
         {
-            target.connection = Connection::Waiting(None);
+            target.resume();
             self.connect();
         }
     }
@@ -586,11 +660,7 @@ impl<F: Fn(Snapshot)> Machine<F> {
             },
             Activity::Controlling(target) => Stage::Controlling(Remote {
                 device: target.name.clone(),
-                link: match (&target.connection, target.history) {
-                    (Connection::Connected(..), _) => Link::Connected,
-                    (_, History::New) => Link::Connecting,
-                    (_, History::Established) => Link::Reconnecting,
-                },
+                link: target.link(),
                 power: target.power,
                 text: target.text.clone(),
             }),

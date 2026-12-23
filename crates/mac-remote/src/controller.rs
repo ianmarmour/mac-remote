@@ -118,7 +118,7 @@ pub struct Remote {
 pub enum Link {
     /// The first connection is not established yet.
     Connecting,
-    /// Commands arrive.
+    /// Commands arrive, or will as soon as the connection is open again after a suspension.
     Connected,
     /// The connection was lost and is being restored.
     Reconnecting,

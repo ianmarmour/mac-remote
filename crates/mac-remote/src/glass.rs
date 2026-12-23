@@ -6,11 +6,15 @@ use eframe::egui::Id;
 use mac_remote::interface::{Appearance, Contrast, Glass, Motion, Pane};
 use objc2::{rc::Retained, runtime::AnyClass};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSGlassEffectView, NSView, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowButton,
-    NSWindowOrderingMode, NSWorkspace,
+    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSGlassEffectView, NSTitlePosition,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWorkspace,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+
+/// How much light the shade under Liquid Glass absorbs, from 0 to 1. Over something white, the glass
+/// may become as light as the symbols on it otherwise.
+const SHADE: f64 = 0.2;
 
 /// The glass under the interface.
 pub struct GlassLayer {
@@ -29,7 +33,12 @@ pub struct GlassLayer {
 /// A view that shows a piece of glass.
 enum View {
     /// Liquid Glass, which follows the settings of the system.
-    Liquid(Retained<NSGlassEffectView>),
+    Liquid {
+        /// Darkens what is behind the glass, and holds it.
+        shade: Retained<NSBox>,
+        /// The glass.
+        glass: Retained<NSGlassEffectView>,
+    },
     /// A blur, for versions of macOS without Liquid Glass.
     Blurred(Retained<NSVisualEffectView>),
 }
@@ -65,8 +74,8 @@ impl GlassLayer {
         })
     }
 
-    /// Returns how the system wants windows to look. Light and dark windows are up to `egui`, and
-    /// the transparency of the glass is up to its views.
+    /// Returns how the system wants windows to look. The transparency of the glass is up to its
+    /// views.
     pub fn appearance(&self) -> Appearance {
         let workspace = NSWorkspace::sharedWorkspace();
         Appearance {
@@ -129,7 +138,15 @@ impl View {
     /// Creates a view that is not in a window yet.
     fn new(glass: Glass, main_thread: MainThreadMarker) -> Self {
         if glass == Glass::Liquid {
-            return Self::Liquid(NSGlassEffectView::new(main_thread));
+            let glass = NSGlassEffectView::new(main_thread);
+            let shade = NSBox::new(main_thread);
+            shade.setBoxType(NSBoxType::Custom);
+            shade.setTitlePosition(NSTitlePosition::NoTitle);
+            shade.setBorderWidth(0.0);
+            shade.setContentViewMargins(NSSize::ZERO);
+            shade.setFillColor(&NSColor::colorWithWhite_alpha(0.0, SHADE));
+            shade.setContentView(Some(&glass));
+            return Self::Liquid { shade, glass };
         }
         let view = NSVisualEffectView::new(main_thread);
         view.setMaterial(NSVisualEffectMaterial::Popover);
@@ -142,7 +159,7 @@ impl View {
     /// Returns the view without its details.
     fn as_view(&self) -> &NSView {
         match self {
-            Self::Liquid(view) => view,
+            Self::Liquid { shade, .. } => shade,
             Self::Blurred(view) => view,
         }
     }
@@ -151,7 +168,10 @@ impl View {
     fn show(&self, pane: Pane, height: f64) {
         let radius = f64::from(pane.radius);
         match self {
-            Self::Liquid(view) => view.setCornerRadius(radius),
+            Self::Liquid { shade, glass } => {
+                shade.setCornerRadius(radius);
+                glass.setCornerRadius(radius);
+            }
             Self::Blurred(view) => {
                 if let Some(layer) = view.layer() {
                     layer.setCornerRadius(radius);

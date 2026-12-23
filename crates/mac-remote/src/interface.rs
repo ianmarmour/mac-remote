@@ -11,12 +11,14 @@ mod spring;
 mod theme;
 mod widgets;
 
-use eframe::egui::{Align, CentralPanel, Context, Frame, Id, Layout, Margin, RichText, Ui};
+use std::time::{Duration, Instant};
+
+use eframe::egui::{Align, CentralPanel, Context, Frame, Layout, Margin, RichText, Ui};
 use tracing::info;
 
 use crate::{
     controller::{Command, Snapshot, Stage},
-    panel::Visibility,
+    panel::{Fade, Visibility},
 };
 use glass::Panes;
 use keys::{KeyMode, RemoteKeys};
@@ -43,6 +45,8 @@ pub struct Interface {
     appearance: Appearance,
     /// The height of a window that fits the last frame.
     height: f32,
+    /// How the window disappears.
+    fade: Fade,
 }
 
 impl Interface {
@@ -74,12 +78,13 @@ impl Interface {
     }
 
     /// Returns how opaque the window is, from 0 to 1. It fades when it should no longer be visible.
-    pub fn opacity(&self, ctx: &Context, visibility: Visibility) -> f32 {
-        let (is_shown, time) = match visibility {
-            Visibility::Shown => (true, 0.0),
-            Visibility::Hidden => (false, theme::animation_time(ctx)),
-        };
-        theme::fade(ctx, Id::unique("window"), is_shown, time)
+    pub fn opacity(&mut self, ctx: &Context, visibility: Visibility, now: Instant) -> f32 {
+        let duration = Duration::from_secs_f32(theme::animation_time(ctx));
+        self.fade = self.fade.after(visibility, duration, now);
+        if matches!(self.fade, Fade::Fading(_)) {
+            ctx.request_repaint();
+        }
+        self.fade.opacity(duration, now)
     }
 
     /// Returns whether the user just clicked next to the glass of the last frame.
@@ -525,47 +530,26 @@ mod tests {
     }
 
     #[test]
-    fn the_window_fades_out_but_appears_at_once() {
+    fn the_window_only_fades_out_if_things_move() {
         for (motion, fades) in [(Motion::Full, true), (Motion::Reduced, false)] {
             let mut window = Window::remote(|_| {});
             window.follow(Appearance {
                 motion,
                 ..Appearance::default()
             });
-            let opacity = |window: &mut Window, visibility| {
-                window.0.step();
-                let state = window.0.state();
-                state.interface.opacity(&window.0.ctx, visibility)
+            let ctx = window.0.ctx.clone();
+            let interface = &mut window.0.state_mut().interface;
+            let start = Instant::now();
+            assert_eq!(interface.opacity(&ctx, Visibility::Shown, start), 1.0);
+            // Works without a new frame, because there is none while the window is invisible.
+            let mut opacity = |milliseconds| {
+                let now = start + Duration::from_millis(milliseconds);
+                interface.opacity(&ctx, Visibility::Hidden, now)
             };
-            assert_eq!(opacity(&mut window, Visibility::Shown), 1.0);
-            let first = opacity(&mut window, Visibility::Hidden);
-            assert_eq!(first > 0.0, fades, "{motion:?}");
-            for _ in 0..SETTLE_FRAMES {
-                opacity(&mut window, Visibility::Hidden);
-            }
-            assert_eq!(opacity(&mut window, Visibility::Hidden), 0.0);
-            assert_eq!(opacity(&mut window, Visibility::Shown), 1.0);
+            assert_eq!(opacity(0) > 0.0, fades, "{motion:?}");
+            assert_eq!(opacity(100) > 0.0, fades, "{motion:?}");
+            assert_eq!(opacity(400), 0.0);
         }
-    }
-
-    #[test]
-    fn the_window_also_fades_out_after_a_pause() {
-        let mut window = Window::remote(|_| {});
-        let opacity = |window: &mut Window, visibility| {
-            window.0.step();
-            let state = window.0.state();
-            state.interface.opacity(&window.0.ctx, visibility)
-        };
-        assert_eq!(opacity(&mut window, Visibility::Shown), 1.0);
-        // Nothing moves until a click, which asks for the next frame.
-        let time = window.0.ctx.input(|input| input.time);
-        window.0.input_mut().time = Some(time + 5.0);
-        window.0.ctx.request_repaint();
-        let first = opacity(&mut window, Visibility::Hidden);
-        window.0.input_mut().time = None;
-        let second = opacity(&mut window, Visibility::Hidden);
-        assert_eq!(first, 1.0);
-        assert!((0.5..1.0).contains(&second), "{second}");
     }
 
     #[test]
@@ -588,11 +572,17 @@ mod tests {
                 ..Appearance::default()
             });
             for focus in [text.clone(), TextFocus::Unfocused] {
+                // Nothing moves until the Apple TV reports the focus, which asks for the next frame.
+                let time = window.0.ctx.input(|input| input.time);
+                window.0.input_mut().time = Some(time + 5.0);
+                window.0.ctx.request_repaint();
                 let is_shown = focus != TextFocus::Unfocused;
                 if let Stage::Controlling(remote) = &mut window.0.state_mut().snapshot.stage {
                     remote.text = focus;
                 }
-                window.0.run_steps(2);
+                window.0.step();
+                window.0.input_mut().time = None;
+                window.0.step();
                 let is_fading = window
                     .panes()
                     .iter()

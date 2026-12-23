@@ -113,7 +113,8 @@ impl MacRemote {
 impl App for MacRemote {
     #[cfg(target_os = "macos")]
     fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
-        self.menu_bar.update(ctx, &self.interface, &self.controller);
+        self.menu_bar
+            .update(ctx, &mut self.interface, &self.controller);
         self.menu_bar.apply_settings(ctx, &mut self.interface);
     }
 

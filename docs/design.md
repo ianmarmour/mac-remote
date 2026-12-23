@@ -28,7 +28,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - **R11**: Run on macOS 13 and later, on Apple silicon and Intel.
 - **R12**: Show and hide the remote with one click on an icon in the menu bar.
 - **R13**: Open on a Mac with the default security settings.
-- **R14**: Look like a part of macOS, and follow its settings for light and dark windows, Liquid Glass, contrast, and motion.
+- **R14**: Look like a part of macOS, and follow its settings for Liquid Glass, transparency, contrast, and motion.
 
 ## In Scope
 
@@ -69,11 +69,11 @@ flowchart LR
 
 ### Frontend
 
-One 320 × 680 pt window built with `egui`. It shows exactly one of the three screens below, chosen by the connection state. All controls carry accessibility labels.
+One window of up to 256 × 560 pt, built with `egui`. It shows exactly one of the three screens below, chosen by the connection state. All controls carry accessibility labels.
 
 #### Menu Bar
 
-The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it if it has the keyboard focus. A right click opens a menu with one item, which quits.
+The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it if it has the keyboard focus. The icon is highlighted while the window is visible. A right click opens a menu with one item, which quits.
 
 The window stays when another application takes the focus, so the remote remains at hand while something plays. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
 
@@ -81,9 +81,9 @@ The window stays when another application takes the focus, so the remote remains
 
 The window is transparent. Its content floats over the desktop on separate pieces of glass, like the controls in the Control Center.
 
-macOS draws the glass. The interface reports the position, corner radius, and opacity of each piece after every frame, and the application moves an `NSGlassEffectView` there [[8]](#citations), under the surface that `egui` draws on. These views follow the Liquid Glass setting of the system and its setting to reduce transparency. Before macOS 26, an `NSVisualEffectView` blurs the desktop instead.
+macOS draws the glass. The interface reports the position, corner radius, and opacity of each piece after every frame, and the application moves an `NSGlassEffectView` there [[8]](#citations), under the surface that `egui` draws on. These views follow the Liquid Glass setting of the system and its setting to reduce transparency. A faint shade under each piece keeps the glass darker than the symbols on it, even over a white window. Before macOS 26, an `NSVisualEffectView` blurs the desktop instead.
 
-The interface draws the text, the symbols, and the highlights. It takes light or dark colors from the system, outlines every control if the system increases the contrast, and skips animations if the system reduces motion. macOS announces these two changes only to unsafe code, so the application checks them once a second while the window is visible.
+The interface draws the text, the symbols, and the highlights. The symbols are light in light and dark windows, like in the Control Center. The interface outlines every control if the system increases the contrast, and skips animations if the system reduces motion. macOS announces these two changes only to unsafe code, so the application checks them once a second while the window is visible.
 
 #### Device List
 

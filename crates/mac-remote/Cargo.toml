@@ -1,6 +1,6 @@
 [package]
 name = "mac-remote"
-description = "Controls the Apple TVs on the local network from a Mac."
+description = "Controls the Apple TVs on the local network from the menu bar of a Mac."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

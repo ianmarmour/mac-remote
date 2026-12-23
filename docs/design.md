@@ -2,7 +2,7 @@
 
 ## Introduction
 
-An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS ships no equivalent. Mac Remote is a native macOS application, written in Rust, that finds the Apple TVs on the local network, pairs with them, and replaces the Siri Remote from a MacBook Pro: navigation, playback, volume, power, and typing with the Mac's keyboard. It speaks Companion Link, the protocol behind the iPhone's Control Center remote [[1]](#citations), so nothing is installed on the Apple TV.
+An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS ships no equivalent. Mac Remote is a native macOS application, written in Rust, that lives in the menu bar. It finds the Apple TVs on the local network, pairs with them, and replaces the Siri Remote from a MacBook Pro: navigation, playback, volume, power, and typing with the Mac's keyboard. It speaks Companion Link, the protocol behind the iPhone's Control Center remote [[1]](#citations), so nothing is installed on the Apple TV.
 
 ## Definitions
 
@@ -17,7 +17,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 
 - **R1**: List every Apple TV on the local network that accepts code pairing within 5 seconds of launch.
 - **R2**: Pair with an Apple TV by entering the 4-digit code it displays, and reject a wrong code with a prompt for the new one.
-- **R3**: Reconnect to the last used Apple TV on launch, and after a lost connection, without user input.
+- **R3**: Reconnect to the last used Apple TV on launch, when the remote opens, and after a lost connection, without user input.
 - **R4**: Send up, down, left, right, select, back, home, play/pause, volume up, and volume down. Holding a control holds the button on the Apple TV.
 - **R5**: Turn a drag on the clickpad into a swipe.
 - **R6**: Drive every R4 control from the keyboard.
@@ -26,6 +26,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - **R9**: Add no more than 20 ms at p99 between an input event and the matching network write.
 - **R10**: Send no traffic outside the local network.
 - **R11**: Run on macOS 13 and later, on Apple silicon and Intel.
+- **R12**: Show and hide the remote with one click on an icon in the menu bar.
 
 ## In Scope
 
@@ -39,6 +40,7 @@ An Apple TV is controlled today with the Siri Remote or an iPhone or iPad; macOS
 - Listing and launching apps, which the Home Screen of the Apple TV does.
 - Now-playing artwork and metadata, which need a second protocol (AirPlay 2) and a second pairing.
 - Apple TV (3rd generation) and earlier, HomePods, and televisions with AirPlay built in.
+- The media keys and the Now Playing controls of macOS, which only carry playback commands to the application that plays.
 - Notarization and Mac App Store distribution, which need a paid developer account.
 
 ## Design
@@ -66,6 +68,12 @@ flowchart LR
 ### Frontend
 
 One 320 × 580 pt window built with `egui`. It shows exactly one of the three screens below, chosen by the connection state. All controls carry accessibility labels.
+
+#### Menu Bar
+
+The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it if it has the keyboard focus. A right click opens a menu with one item, which quits.
+
+The remote also hides when it loses the keyboard focus. The other two screens stay, because macOS takes the focus to ask for local network access. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
 
 #### Device List
 
@@ -143,6 +151,8 @@ stateDiagram-v2
   AwaitingCode --> Connecting: credentials received
   Connecting --> Connected
   Connecting --> Idle: credentials rejected, device forgotten
+  Connected --> Suspended: remote hidden
+  Suspended --> Connecting: remote shown
   Connected --> Reconnecting: connection lost
   Reconnecting --> Connected
   Reconnecting --> Idle: user picks another device
@@ -158,7 +168,8 @@ One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0
 
 - **Media Remote Protocol over AirPlay 2**: adds now-playing metadata, but needs an RTSP control channel, a protobuf data channel, and a second pairing for the same buttons.
 - **Bundling `pyatv`**: complete and proven, but ships a Python runtime inside a Rust application. It is used as the reference and the interoperability peer instead.
-- **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests.
+- **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests. Only the menu bar uses AppKit, through calls that need no `unsafe`.
+- **Now Playing in Control Center**: `MPRemoteCommandCenter` carries playback commands to an application that plays something [[6]](#citations), but no arrows, selection, or text.
 - **`srp` crate**: version 0.6.0 computes the client proof as `H(A | B | K)` [[3]](#citations), which HAP rejects because it omits the group, user name, and salt.
 - **Keychain**: an ad-hoc signature changes on every build, so macOS would ask for the login password after every update.
 
@@ -177,10 +188,11 @@ One JSON file, `~/Library/Application Support/Mac Remote/settings.json`, mode `0
 | --- | --- | --- |
 | Unit | Codecs, SRP, and text archives against vectors generated by independent implementations | R2, R7 |
 | Unit | Interface run headless: labels, clicks, holds, drags, keys, screens | R4, R5, R6 |
+| Unit | When and where the window appears | R12 |
 | Integration | Library and controller against an in-process fake Apple TV: pairing, wrong code, commands, dropped connection | R2–R8 |
 | Integration | Time from command to receipt over loopback | R9 |
 | Interoperability, manual | Application against the `pyatv` fake device, found over mDNS | R1–R8 |
-| Smoke | The bundle launches, finds an advertised Apple TV, and stays up on an Apple silicon macOS runner; Intel is built, not run | R1, R11 |
+| Smoke | On an Apple silicon macOS runner, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and changes of the focus; Intel is built, not run | R1, R11, R12 |
 | Review | Only discovery and the session open sockets | R10 |
 
 Load testing does not apply: one user drives one connection.
@@ -268,3 +280,4 @@ Every message has an identifier `_i`, a type `_t` (1 event, 2 request, 3 respons
 3. [`srp` 0.6.0 source: `utils.rs`](https://docs.rs/srp/0.6.0/src/srp/utils.rs.html)
 4. [RFC 5054: Using the Secure Remote Password Protocol for TLS Authentication](https://www.rfc-editor.org/rfc/rfc5054)
 5. [Apple TN3179: Understanding local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
+6. [Apple developer documentation: `MPRemoteCommandCenter`](https://developer.apple.com/documentation/mediaplayer/mpremotecommandcenter)

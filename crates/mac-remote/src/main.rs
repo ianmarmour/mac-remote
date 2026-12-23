@@ -1,4 +1,4 @@
-//! Controls the Apple TVs on the local network from a Mac.
+//! Controls the Apple TVs on the local network from the menu bar of a Mac.
 
 #[cfg(target_os = "macos")]
 mod menu_bar;

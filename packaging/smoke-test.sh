@@ -33,6 +33,56 @@ launch() {
   leave
 }
 
+# Opens the application like macOS does at login, which says so in the first event.
+launch_at_login() {
+  : >"$log"
+  osascript -l JavaScript - "$PWD/Mac Remote.app" "$home" <<'SCRIPT'
+ObjC.import("AppKit");
+const code = (text) => [...text].reduce((code, letter) => code * 256 + letter.charCodeAt(0), 0);
+function run([application, home]) {
+  const Event = $.NSAppleEventDescriptor;
+  const event = Event.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
+    code("aevt"), code("oapp"), $(), -1, 0,
+  );
+  event.setParamDescriptorForKeyword(Event.descriptorWithEnumCode(code("lgit")), code("prdt"));
+  const configuration = $.NSWorkspaceOpenConfiguration.configuration;
+  configuration.appleEvent = event;
+  configuration.environment = $({ HOME: home });
+  $.NSWorkspace.sharedWorkspace.openApplicationAtURLConfigurationCompletionHandler(
+    $.NSURL.fileURLWithPath(application), configuration, $(),
+  );
+  delay(2);
+}
+SCRIPT
+  expect found "$name"
+  sleep 2
+}
+
+# Chooses the first item in the menu of the icon with the keyboard.
+choose_first_item() {
+  local edges
+  read -ra edges < <(icon)
+  osascript -l JavaScript - "${edges[@]}" <<'SCRIPT'
+ObjC.import("CoreGraphics");
+function run(edges) {
+  const [left, top, right, bottom] = edges.map(Number);
+  const center = { x: (left + right) / 2, y: (top + bottom) / 2 };
+  const post = (event) => {
+    $.CGEventPost($.kCGHIDEventTap, event);
+    delay(0.1);
+  };
+  for (const type of [$.kCGEventMouseMoved, $.kCGEventRightMouseDown, $.kCGEventRightMouseUp]) {
+    post($.CGEventCreateMouseEvent($(), type, center, $.kCGMouseButtonRight));
+  }
+  delay(1);
+  const [arrowDown, enter] = [125, 36];
+  for (const key of [arrowDown, enter]) {
+    for (const isDown of [true, false]) post($.CGEventCreateKeyboardEvent($(), key, isDown));
+  }
+}
+SCRIPT
+}
+
 # Quits the application, and prints its log.
 quit() {
   cat "$log"
@@ -178,3 +228,21 @@ if [[ $(grep "appearance changed" "$log" | tail -1) == *"motion: Reduced"* ]]; t
 else
   grep -E "^1.00 0\..* gone$" opacity.txt
 fi
+quit
+
+echo "At login, the application only shows its icon."
+launch_at_login
+for message in "opened at login" "icon moved"; do expect "$message" "$message"; done
+click_icon
+expect "window changed" Shown
+sleep 1
+click_icon
+expect "window changed" Hidden
+sleep 1
+
+echo "The menu changes whether the application opens at login."
+for choice in Open StayClosed; do
+  choose_first_item
+  expect "login item" "login item changed choice=$choice"
+  sleep 1
+done

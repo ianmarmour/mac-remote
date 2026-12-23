@@ -35,13 +35,6 @@ pub fn show(ui: &mut Ui, devices: &[ListedDevice], commands: &mut Vec<Command>) 
             if row.inner.clicked() {
                 commands.push(Command::Select(device.name.clone()));
             }
-            if !is_enabled {
-                hint(
-                    ui,
-                    "To pair, let anyone on the same network connect in the Apple TV's AirPlay \
-                     settings.",
-                );
-            }
         }
     });
 }

@@ -73,9 +73,9 @@ One window of up to 224 × 528 pt, built with `egui`. It shows exactly one of th
 
 #### Menu Bar
 
-The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it if it has the keyboard focus. The icon is highlighted while the window is visible. The application draws the highlight, because the one of the system button only appears for menus since macOS 27. A right click opens a menu with one item, which quits.
+The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it. The icon is highlighted while the window is visible. The application draws the highlight, because the one of the system button only appears for menus since macOS 27. A right click opens a menu with one item, which quits.
 
-The window stays when another application takes the focus, so the remote remains at hand while something plays. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
+The window stays above the windows of other applications until the next click on the icon, so the remote remains at hand while something plays. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
 
 #### Glass
 
@@ -204,7 +204,7 @@ A version tag starts a workflow that builds the bundle for Apple silicon and Int
 | Integration | Library and controller against an in-process fake Apple TV: pairing, wrong code, commands, dropped connection | R2–R8 |
 | Integration | Time from command to receipt over loopback | R9 |
 | Interoperability, manual | Application against the `pyatv` fake device, found over mDNS | R1–R8 |
-| Smoke | On an Apple silicon macOS runner, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and stays when the focus changes; Intel is built, not run | R1, R11, R12 |
+| Smoke | On Apple silicon runners with macOS 26 and 27, the bundle finds an advertised Apple TV, and its window follows clicks on the icon and stays when the focus changes; Intel is built, not run | R1, R11, R12 |
 | Release | The signed bundle passes the assessment of macOS and the smoke test before it is published | R11, R13 |
 | Review | Only discovery and the session open sockets | R10 |
 

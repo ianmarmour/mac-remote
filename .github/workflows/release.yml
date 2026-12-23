@@ -194,4 +194,4 @@ jobs:
           unzip download.zip
           sha256sum -c Mac-Remote.zip.sha256
           gh release create "$TAG" Mac-Remote.zip Mac-Remote.zip.sha256 \
-            --verify-tag --title "Mac Remote ${TAG#v}" --notes-from-tag
+            --verify-tag --title "Mac Remote - For Apple TV ${TAG#v}" --notes-from-tag

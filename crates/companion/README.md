@@ -1,25 +1,22 @@
-# companion
+# Companion Link client
 
-Client for Companion Link, the protocol that controls an Apple TV.
+[`companion`](src/lib.rs) is the Rust library [Mac Remote](../../README.md) uses to discover, pair with, and control an Apple TV over the local network.
 
-## Usage
+## From discovery to a session
 
-```rust
-// The Apple TV shows a code.
-let pairing = PairSetup::start(&addresses)?;
-let credentials = pairing.finish(&"1234".parse()?, "MacBook Pro")?;
+1. [`Discovery::start`](src/discovery.rs) browses for Apple TVs over Bonjour. Keep the returned handle alive to receive updates as devices appear, change, or disappear.
+2. [`PairSetup::start`](src/pairing.rs) asks an unpaired TV to display a code. Pass the code to `finish` and save the resulting pairing for future connections.
+3. [`Session::connect`](src/session.rs) verifies the pairing and opens an encrypted connection. Send button presses, swipes, and text edits through the session. Its callback reports changes in power and text focus, plus disconnections.
 
-let mut session = Session::connect(&addresses, &credentials, "MacBook Pro", |event| {
-    println!("{event:?}");
-})?;
-session.button(Button::PlayPause, ButtonState::Pressed)?;
-session.button(Button::PlayPause, ButtonState::Released)?;
+Pairing and connection calls block. The [app controller](../mac-remote/src/controller/machine.rs) runs them off the UI thread and handles reconnection.
+
+## Test without an Apple TV
+
+The [session tests](tests/session.rs) show the full pairing and control flow against [`FakeAppleTv`](src/fake.rs), an in-process device that listens on loopback. Cargo enables the `fake` feature for these tests.
+
+```sh
+cargo test --locked -p companion --lib
+cargo test --locked -p companion --test session
 ```
 
-`Discovery` finds the addresses of the Apple TVs on the local network. The `fake` feature adds an Apple TV that runs inside a test.
-
-## Dependencies
-
-| Dependency | Version | Platform | Needed for |
-| --- | --- | --- | --- |
-| Xcode Command Line Tools | 15+ | macOS | Linking |
+See the [design notes](../../docs/design.md) for the protocol and message formats.

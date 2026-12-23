@@ -1,90 +1,64 @@
-# Mac Remote
+<h1 align="center">
+  <img src="docs/images/header.png" alt="Mac Remote - For Apple TV" width="100%">
+</h1>
 
-Controls the Apple TVs on the local network from the menu bar of a Mac.
+<p align="center">
+  <strong>Control your Apple TV from the Mac menu bar.</strong><br>
+  Pause a movie, swipe through apps, or type a search with your Mac keyboard.
+</p>
 
-<img src="docs/images/remote.png" alt="The remote under its icon in the menu bar" width="500">
+<p align="center">
+  <a href="https://mac-remote.app/#download">Downloads</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="https://mac-remote.app/#support">Support</a> ·
+  <a href="https://mac-remote.app/#privacy">Privacy</a>
+</p>
 
-## Installation
+<p align="center">
+  <img src="docs/images/remote.jpg" alt="Mac Remote open in the menu bar with a connected Apple TV, clickpad, playback, power, and volume controls" width="512">
+</p>
 
-1. Download `Mac-Remote.zip` from the [latest release](https://github.com/ianmarmour/mac-remote/releases/latest), open it, and move Mac Remote to the Applications folder.
-2. Open Mac Remote, and allow it to find devices on the local network when macOS asks.
+## Get started
 
-It needs macOS 13 or later, and an Apple TV HD or Apple TV 4K.
+You need **macOS 13 or later** on an Apple silicon or Intel Mac, and an **Apple TV HD or Apple TV 4K** on the same local network.
 
-## Usage
+1. Check [download availability](https://mac-remote.app/#download) or [build from source](#build-from-source). For a GitHub release, unzip `Mac-Remote.zip` and move **Mac Remote** into Applications.
+2. Open Mac Remote. Choose whether to open it at login and allow local network access when prompted.
+3. Click the remote icon in the menu bar. Under **Choose a TV**, select your Apple TV and enter the four-digit code it displays.
 
-Click the icon in the menu bar to show or hide the remote. The first time, select an Apple TV and enter the code it shows. After that, the remote connects by itself. It stays above other windows until you click the icon again or anything else outside the remote.
+Mac Remote remembers your pairing. It connects directly to the TV without an account, a cloud service, or a companion app on the TV.
 
-| Action | Pointer | Keyboard |
+## Controls
+
+| Action | Mouse or trackpad | Keyboard |
 | --- | --- | --- |
-| Move | Click the edge of the clickpad | Arrow keys |
-| Select | Click the center of the clickpad | Return |
-| Swipe | Drag on the clickpad | |
-| Back | ‹ | Escape or Delete |
-| Home | Television | H |
-| Play or pause | ⏯ | Space |
-| Change the volume | − and + | `-` and `=` |
-| Sleep or wake up | Power symbol | |
+| Navigate | Click an edge of the clickpad or drag to swipe | Arrow keys |
+| Select | Click the center | Return |
+| Go back | Click the back arrow | Esc or Delete |
+| Home | Click the TV button | H |
+| Play or pause | Click the play/pause button | Space |
+| Adjust volume | Click − or + | `-` or `=` |
+| Sleep or wake | Click the power button | — |
 
-Hold a control to hold the button on the remote. When a text field has focus on the Apple TV, type on the Mac to fill it in.
+To search, select a text field on the TV. When **Type on Apple TV** appears, type on your Mac. Press Return or Esc to go back to remote shortcuts. Volume control depends on your audio setup.
 
-An Apple TV that is missing or can't be paired has one of these causes:
+**TV missing?** Check that both devices are on the same network. On macOS 15 or later, check **System Settings › Privacy & Security › Local Network**. The [support guide](https://mac-remote.app/#support) covers pairing restrictions and login preferences.
 
-- Local network access is off for Mac Remote in System Settings › Privacy & Security › Local Network.
-- The AirPlay settings of the Apple TV only let people in its home connect.
-- The Apple TV has a new name. Pair it again.
+## Build from source
 
-Mac Remote asks on its first start whether to open at login. To change that later, open System Settings › General › Login Items. To quit, right-click the icon.
-
-To remove a Mac, open Remotes and Devices in the settings of the Apple TV.
-
-## Development
-
-Run the application:
+On a Mac with Xcode Command Line Tools and [rustup](https://rustup.rs/), run this command from the repository root. The [toolchain file](rust-toolchain.toml) pins Rust.
 
 ```sh
-cargo run --release
+cargo run --locked --release -p mac-remote
 ```
 
-Build the application bundle:
+To build a universal app for local use, run `packaging/bundle.sh`. It writes `target/bundle/Mac Remote.app` and a ZIP with an ad hoc signature. [GitHub releases](https://github.com/ianmarmour/mac-remote/releases) use Developer ID signing and Apple notarization.
 
-```sh
-packaging/bundle.sh
-```
+## Project guide
 
-Pushing a tag such as `v1.2.3` that matches the version publishes a release, with the message of the tag as its notes. The release is signed and notarized, which needs a membership in the Apple Developer Program and these secrets in the repository:
+- [Contributing](CONTRIBUTING.md) covers setup, tests, and bug reports.
+- [App](crates/mac-remote/README.md) and [Companion Link](crates/companion/README.md) explain the two Rust crates.
+- [Design](docs/design.md) follows a command from the menu bar to the TV.
+- [Release guide](docs/releasing.md) covers GitHub downloads and Mac App Store builds.
 
-| Secret | Content |
-| --- | --- |
-| `SIGNING_CERTIFICATE` | Developer ID Application certificate with its private key, as a `.p12` file in Base64 |
-| `SIGNING_CERTIFICATE_PASSWORD` | Password of the `.p12` file |
-| `NOTARY_KEY` | Content of the `.p8` file of an App Store Connect team key with the Developer role |
-| `NOTARY_KEY_ID` | ID of the team key |
-| `NOTARY_ISSUER_ID` | Issuer ID of the team keys |
-
-### Mac App Store
-
-Run [Mac App Store](https://github.com/ianmarmour/mac-remote/actions/workflows/mac-app-store.yml) from `main`. The default `package` action signs the sandboxed app and saves `Mac-Remote.pkg` as an artifact. Choose `validate` to check it with Apple or `upload` to validate and then send it to App Store Connect. Each run uses the Cargo version and a separate build number. Only the upload option delivers a build. Choose the build and submit it for review in App Store Connect.
-
-Before validation or upload, register `io.github.ianmarmour.mac-remote` and create its macOS app record in App Store Connect. For a new version, update the workspace version in `Cargo.toml` and the lockfile.
-
-Restrict the `mac-app-store` GitHub environment to the `main` branch. Set its `APPLE_TEAM_ID` variable and store these values as environment secrets.
-
-| Secret | Content |
-| --- | --- |
-| `MAC_APP_CERTIFICATE` | Apple Distribution identity with its private key, exported as a Base64-encoded `.p12` |
-| `MAC_APP_PROFILE` | Base64-encoded Mac App Store Connect `.provisionprofile` matching the bundle ID and Apple Distribution certificate |
-| `MAC_INSTALLER_CERTIFICATE` | Mac Installer Distribution identity with its private key, exported as a Base64-encoded `.p12` |
-| `MAC_CERTIFICATE_PASSWORD` | Shared export password for these two files |
-| `APP_STORE_KEY` | Contents of the App Store Connect Developer team key's `.p8` file |
-| `APP_STORE_KEY_ID` | Key ID |
-| `APP_STORE_ISSUER_ID` | Issuer ID |
-
-The last three secrets are only used for validation and upload. Keep all credentials outside the checkout. Renew the distribution profile with the app certificate so builds remain eligible for [TestFlight](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles).
-
-## Dependencies
-
-| Dependency | Version | Platform | Needed for |
-| --- | --- | --- | --- |
-| Rust | 1.97.0 | macOS | Compiling |
-| Xcode Command Line Tools | 15+ | macOS | Linking, signing |
+[MIT license](LICENSE) · Mac Remote is an independent project and is unaffiliated with Apple Inc.

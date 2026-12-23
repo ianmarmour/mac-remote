@@ -3,10 +3,7 @@
 use std::collections::HashMap;
 
 use eframe::egui::Id;
-use mac_remote::{
-    interface::{Appearance, Contrast, Glass, Motion, Pane, WINDOW_SIZE},
-    panel,
-};
+use mac_remote::interface::{Appearance, Contrast, Glass, Motion, Pane, WINDOW_SIZE};
 use objc2::{MainThreadOnly, rc::Retained, runtime::AnyClass};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSBackingStoreType, NSBox, NSBoxType, NSColor,
@@ -20,12 +17,11 @@ use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, ns_string};
 /// may become as light as the symbols on it otherwise.
 const SHADE: f64 = 0.2;
 
-/// The room for the shadows beside and below the glass, which would end at a visible line otherwise.
-const SHADOW_ROOM: f64 = 48.0;
-/// The room above the glass. It ends at the menu bar, which macOS keeps free of windows.
-const TOP_ROOM: f64 = panel::GAP as f64;
+/// The room for shadows beside and below the window with the interface. They would end at a visible line
+/// otherwise. There is none above it, because macOS keeps the menu bar free of windows.
+const SHADOW_ROOM: f64 = 38.0;
 /// The height of the window with the glass, which doesn't depend on what is visible.
-const BACKDROP_HEIGHT: f64 = TOP_ROOM + WINDOW_SIZE[1] as f64 + SHADOW_ROOM;
+const BACKDROP_HEIGHT: f64 = WINDOW_SIZE[1] as f64 + SHADOW_ROOM;
 
 /// The glass under the interface, in a window of its own. macOS draws clearer glass in the window with
 /// the keyboard focus, where the symbols would be hard to tell from what is behind them.
@@ -147,7 +143,7 @@ impl GlassLayer {
         let backdrop = NSRect::new(
             NSPoint::new(
                 frame.origin.x - SHADOW_ROOM,
-                frame.origin.y + height + TOP_ROOM - BACKDROP_HEIGHT,
+                frame.origin.y + height - BACKDROP_HEIGHT,
             ),
             NSSize::new(frame.size.width + 2.0 * SHADOW_ROOM, BACKDROP_HEIGHT),
         );
@@ -216,7 +212,7 @@ impl View {
         // AppKit measures upwards from the bottom of the window.
         let origin = NSPoint::new(
             SHADOW_ROOM + f64::from(pane.rect.left()),
-            BACKDROP_HEIGHT - TOP_ROOM - f64::from(pane.rect.bottom()),
+            BACKDROP_HEIGHT - f64::from(pane.rect.bottom()),
         );
         let size = NSSize::new(f64::from(pane.rect.width()), f64::from(pane.rect.height()));
         let view = self.as_view();

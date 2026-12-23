@@ -7,10 +7,11 @@ mod icons;
 mod keys;
 mod pairing;
 mod remote;
+mod spring;
 mod theme;
 mod widgets;
 
-use eframe::egui::{Align, CentralPanel, Context, Frame, Layout, RichText, Ui};
+use eframe::egui::{Align, CentralPanel, Context, Frame, Layout, Margin, RichText, Ui};
 
 use crate::controller::{Command, Snapshot, Stage};
 use glass::Panes;
@@ -21,8 +22,11 @@ use remote::RemoteScreen;
 pub use glass::Pane;
 pub use theme::{Appearance, Contrast, Glass, Motion};
 
-/// The largest size of the window's content, which is transparent between the pieces of glass.
-pub const WINDOW_SIZE: [f32; 2] = [224.0, 528.0];
+/// The distance between the glass and the edge of the window, which leaves room for glass that grows.
+/// The edge touches the menu bar.
+const MARGIN: i8 = 10;
+/// The largest size of the window, which is transparent around the glass.
+pub const WINDOW_SIZE: [f32; 2] = [clickpad::SIZE + 2.0 * MARGIN as f32, 548.0];
 
 /// Draws the window and collects what the user asks for.
 #[derive(Debug, Default)]
@@ -33,6 +37,8 @@ pub struct Interface {
     remote: RemoteScreen,
     /// How the system wants the window to look.
     appearance: Appearance,
+    /// The height of a window that fits the last frame.
+    height: f32,
 }
 
 impl Interface {
@@ -57,50 +63,57 @@ impl Interface {
         glass::take(ctx)
     }
 
+    /// Returns the height of a window that fits the last frame.
+    pub fn height(&self) -> f32 {
+        self.height
+    }
+
     /// Draws the window, and returns what the user asks for.
     pub fn show(&mut self, ui: &mut Ui, snapshot: &Snapshot) -> Vec<Command> {
         let mut commands = Vec::new();
         // An earlier pass for the same frame may have left some.
         glass::take(ui.ctx());
-        CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
-            // The window may be smaller until it fits the glass of this frame.
-            ui.set_max_height(WINDOW_SIZE[1]);
-            if !matches!(snapshot.stage, Stage::Controlling(_)) {
-                self.remote = RemoteScreen::default();
-                ui.ctx().plugin::<RemoteKeys>().lock().mode = KeyMode::Interface;
-            }
-            match &snapshot.stage {
-                Stage::Choosing => {
-                    self.pairing = PairingPrompt::default();
-                    glass::card(ui, "devices", |ui| {
-                        show_notice(ui, snapshot);
-                        devices::show(ui, &snapshot.devices, &mut commands);
-                    });
-                }
-                Stage::Pairing { device, step } => {
-                    glass::card(ui, "pairing", |ui| {
-                        ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                            show_notice(ui, snapshot);
-                            self.pairing.show(ui, device, *step, &mut commands);
-                        });
-                    });
-                }
-                Stage::Controlling(remote) => {
-                    self.remote.show(ui, remote, &mut commands);
-                    if snapshot.notice.is_some() {
-                        glass::card(ui, "notice", |ui| show_notice(ui, snapshot));
-                    }
-                }
-            }
+        let margin = Margin::same(MARGIN);
+        let panel = CentralPanel::default().frame(Frame::NONE.inner_margin(margin));
+        panel.show(ui, |ui| {
+            // The window may be smaller until it fits this frame.
+            ui.set_max_height(WINDOW_SIZE[1] - margin.sum().y);
+            let content = ui.scope(|ui| self.show_stage(ui, snapshot, &mut commands));
+            self.height = (content.response.rect.bottom() + margin.bottomf()).ceil();
         });
         commands
     }
-}
 
-/// Returns the height of a window that fits some glass.
-pub fn height(panes: &[Pane]) -> f32 {
-    let bottom = panes.iter().map(|pane| pane.rect.bottom());
-    bottom.fold(1.0, f32::max).ceil()
+    /// Draws what the controller does.
+    fn show_stage(&mut self, ui: &mut Ui, snapshot: &Snapshot, commands: &mut Vec<Command>) {
+        if !matches!(snapshot.stage, Stage::Controlling(_)) {
+            self.remote = RemoteScreen::default();
+            ui.ctx().plugin::<RemoteKeys>().lock().mode = KeyMode::Interface;
+        }
+        match &snapshot.stage {
+            Stage::Choosing => {
+                self.pairing = PairingPrompt::default();
+                glass::card(ui, "devices", |ui| {
+                    show_notice(ui, snapshot);
+                    devices::show(ui, &snapshot.devices, commands);
+                });
+            }
+            Stage::Pairing { device, step } => {
+                glass::card(ui, "pairing", |ui| {
+                    ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                        show_notice(ui, snapshot);
+                        self.pairing.show(ui, device, *step, commands);
+                    });
+                });
+            }
+            Stage::Controlling(remote) => {
+                self.remote.show(ui, remote, commands);
+                if snapshot.notice.is_some() {
+                    glass::card(ui, "notice", |ui| show_notice(ui, snapshot));
+                }
+            }
+        }
+    }
 }
 
 /// Tells the user about a problem, if there is one.
@@ -229,6 +242,17 @@ mod tests {
         /// Returns the glass under the last frame.
         fn panes(&self) -> &[Pane] {
             &self.0.state().panes
+        }
+
+        /// Returns the width of the glass under a point.
+        fn width_at(&self, point: Pos2) -> f32 {
+            let pane = self.panes().iter().find(|pane| pane.contains(point));
+            pane.expect("there is no glass").rect.width()
+        }
+
+        /// Returns the height of a window that fits the last frame.
+        fn height(&self) -> f32 {
+            self.0.state().interface.height()
         }
 
         /// Changes how the system wants the window to look.
@@ -408,8 +432,35 @@ mod tests {
         }
         // The name, the clickpad, the buttons, the volume, and the text field.
         assert_eq!(rows.len(), 5);
+        let margin = f32::from(MARGIN);
         for (_, rect) in rows {
-            assert_eq!(rect.x_range(), Rangef::new(0.0, WINDOW_SIZE[0]));
+            let range = Rangef::new(margin, WINDOW_SIZE[0] - margin);
+            assert_eq!(rect.x_range(), range);
+        }
+    }
+
+    #[test]
+    fn held_glass_grows_without_moving_the_window() {
+        for (motion, grows) in [(Motion::Full, true), (Motion::Reduced, false)] {
+            let mut window = Window::remote(|_| {});
+            window.follow(Appearance {
+                motion,
+                ..Appearance::default()
+            });
+            let height = window.height();
+            for label in ["Back", "Select", "Volume Up", "Sleep"] {
+                let position = window.center(label);
+                let width = window.width_at(position);
+                window.0.drag_at(position);
+                window.0.run_steps(LONG_HOLD_FRAMES);
+                let held = window.width_at(position);
+                assert_eq!(held > width, grows, "{motion:?} {label}");
+                assert!(held < width + 2.0 * f32::from(MARGIN));
+                assert_eq!(window.height(), height);
+                window.0.drop_at(position);
+                window.0.run_steps(LONG_HOLD_FRAMES);
+                assert_eq!(window.width_at(position), width, "{motion:?} {label}");
+            }
         }
     }
 
@@ -453,9 +504,9 @@ mod tests {
     #[test]
     fn the_window_fits_the_glass() {
         let mut window = Window::remote(|_| {});
-        let remote = height(window.panes());
+        let remote = window.height();
         window.update_remote(|remote| remote.text = TextFocus::Focused("Ted".to_owned()));
-        let with_text = height(window.panes());
+        let with_text = window.height();
         assert!(remote < with_text && with_text < WINDOW_SIZE[1]);
 
         // A list that is too long scrolls, even if the window was small before.
@@ -470,7 +521,7 @@ mod tests {
                 })
                 .collect();
         });
-        assert_eq!(height(window.panes()), WINDOW_SIZE[1]);
+        assert_eq!(window.height(), WINDOW_SIZE[1]);
     }
 
     #[test]

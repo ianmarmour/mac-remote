@@ -3,7 +3,7 @@
 use companion::{Button, ButtonState, PowerState, TextFocus};
 use eframe::egui::{
     Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Rect, Response, RichText, Sense,
-    StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
+    StrokeKind, TextEdit, Ui, UiBuilder, vec2,
 };
 
 use super::{
@@ -34,6 +34,11 @@ const SIDE_DIAMETER: f32 = 52.0;
 const VOLUME_HEIGHT: f32 = 40.0;
 /// The size of the symbols on the control for the volume.
 const VOLUME_ICON_SIZE: f32 = 15.0;
+/// The distance between the ends of the control for the volume and its symbols, which are below the
+/// buttons at the sides.
+const VOLUME_ICON_DISTANCE: f32 = SIDE_DIAMETER / 2.0;
+/// The distance between the edge of the control for the volume and the highlight around a symbol.
+const VOLUME_HIGHLIGHT_INSET: f32 = 4.0;
 /// The height of the text field.
 const TEXT_HEIGHT: f32 = 36.0;
 /// How far the text field moves while it appears.
@@ -98,60 +103,44 @@ impl RemoteScreen {
     fn show_volume(&mut self, ui: &mut Ui, held: &[Button], commands: &mut Vec<Command>) {
         let size = vec2(clickpad::SIZE, VOLUME_HEIGHT);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let radius = VOLUME_HEIGHT / 2.0;
-        glass::lay(
-            ui,
-            Pane {
-                id: Id::unique("volume"),
-                rect,
-                radius,
-                opacity: 1.0,
-            },
-        );
         let (left, right) = rect.split_left_right_at_fraction(0.5);
-        let round = radius as u8;
         let halves = [
-            (
-                Button::VolumeDown,
-                Icon::Minus,
-                "Volume Down",
-                left,
-                left.left() + VOLUME_HEIGHT,
-                CornerRadius {
-                    nw: round,
-                    sw: round,
-                    ..CornerRadius::ZERO
-                },
-            ),
-            (
-                Button::VolumeUp,
-                Icon::Plus,
-                "Volume Up",
-                right,
-                right.right() - VOLUME_HEIGHT,
-                CornerRadius {
-                    ne: round,
-                    se: round,
-                    ..CornerRadius::ZERO
-                },
-            ),
-        ];
-        for (button, icon, label, half, icon_position, corners) in halves {
+            (Button::VolumeDown, Icon::Minus, "Volume Down", left),
+            (Button::VolumeUp, Icon::Plus, "Volume Up", right),
+        ]
+        .map(|(button, icon, label, half)| {
             let response = ui.interact(half, ui.scope_id().with(label), widgets::HOLDABLE);
-            ui.painter().rect(
-                half,
-                corners,
-                widgets::highlight(ui, &response, hold(held, button)),
-                widgets::outline(&response),
-                StrokeKind::Inside,
-            );
-            let position = pos2(icon_position, half.center().y);
-            icon.paint(ui, position, VOLUME_ICON_SIZE);
             widgets::describe(ui, &response, label);
             self.hold(ui, button, &response, commands);
-        }
-        let color = Palette::of(ui).secondary;
-        Icon::Speaker.paint_in(ui, rect.center(), VOLUME_ICON_SIZE, color);
+            (icon, response, hold(held, button))
+        });
+        let is_held = halves
+            .iter()
+            .any(|(_, response, hold)| widgets::is_held(response, *hold));
+        let pane = Pane {
+            id: Id::unique("volume"),
+            rect,
+            radius: VOLUME_HEIGHT / 2.0,
+            opacity: 1.0,
+        };
+        glass::control(ui, pane, is_held, |ui| {
+            let ends = rect.shrink2(vec2(VOLUME_ICON_DISTANCE, 0.0));
+            let positions = [ends.left_center(), ends.right_center()];
+            for ((icon, response, hold), position) in halves.into_iter().zip(positions) {
+                let radius = VOLUME_HEIGHT / 2.0 - VOLUME_HIGHLIGHT_INSET;
+                let width = 2.0 * (VOLUME_ICON_DISTANCE - VOLUME_HIGHLIGHT_INSET);
+                ui.painter().rect(
+                    Rect::from_center_size(position, vec2(width, 2.0 * radius)),
+                    CornerRadius::same(radius as u8),
+                    widgets::highlight(ui, &response, hold),
+                    widgets::outline(&response),
+                    StrokeKind::Inside,
+                );
+                icon.paint(ui, position, VOLUME_ICON_SIZE);
+            }
+            let color = Palette::of(ui).secondary;
+            Icon::Speaker.paint_in(ui, rect.center(), VOLUME_ICON_SIZE, color);
+        });
     }
 
     /// Holds a button on the Apple TV for as long as the pointer holds a control.
@@ -220,39 +209,38 @@ fn show_device(ui: &mut Ui, remote: &Remote) -> Response {
     let size = vec2(clickpad::SIZE - GAP - HEADER_HEIGHT, HEADER_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let radius = HEADER_HEIGHT / 2.0;
-    glass::lay(
-        ui,
-        Pane {
-            id: Id::unique("name"),
-            rect,
-            radius,
-            opacity: 1.0,
-        },
-    );
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(radius as u8),
-        widgets::highlight(ui, &response, Hold::Released),
-        widgets::outline(&response),
-        StrokeKind::Inside,
-    );
-
     let name = remote.device.to_string();
-    let around = LIGHT_DIAMETER + LIST_ICON_SIZE + 2.0 * NAME_GAP;
-    let room = rect.width() - 2.0 * NAME_PADDING - around;
-    let mut lines = vec![widgets::title(ui, &name, room)];
-    // The light is enough when everything works.
-    if color != theme::GOOD {
-        lines.push(widgets::detail_line(ui, status, room));
-    }
-    let width = lines.iter().map(|line| line.size().x).fold(0.0, f32::max);
-    let text = Rect::from_center_size(rect.center(), vec2(width, rect.height()));
-    widgets::lines(ui, text, Align2::CENTER_CENTER, &lines);
-    let light = text.left_center() - vec2(NAME_GAP + LIGHT_DIAMETER / 2.0, 0.0);
-    ui.painter()
-        .circle_filled(light, LIGHT_DIAMETER / 2.0, color);
-    let icon = text.right_center() + vec2(NAME_GAP + LIST_ICON_SIZE / 2.0, 0.0);
-    Icon::Right.paint_in(ui, icon, LIST_ICON_SIZE, Palette::of(ui).secondary);
+    let pane = Pane {
+        id: Id::unique("name"),
+        rect,
+        radius,
+        opacity: 1.0,
+    };
+    let is_held = widgets::is_held(&response, Hold::Released);
+    glass::control(ui, pane, is_held, |ui| {
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(radius as u8),
+            widgets::highlight(ui, &response, Hold::Released),
+            widgets::outline(&response),
+            StrokeKind::Inside,
+        );
+        let around = LIGHT_DIAMETER + LIST_ICON_SIZE + 2.0 * NAME_GAP;
+        let room = rect.width() - 2.0 * NAME_PADDING - around;
+        let mut lines = vec![widgets::title(ui, &name, room)];
+        // The light is enough when everything works.
+        if color != theme::GOOD {
+            lines.push(widgets::detail_line(ui, status, room));
+        }
+        let width = lines.iter().map(|line| line.size().x).fold(0.0, f32::max);
+        let text = Rect::from_center_size(rect.center(), vec2(width, rect.height()));
+        widgets::lines(ui, text, Align2::CENTER_CENTER, &lines);
+        let light = text.left_center() - vec2(NAME_GAP + LIGHT_DIAMETER / 2.0, 0.0);
+        ui.painter()
+            .circle_filled(light, LIGHT_DIAMETER / 2.0, color);
+        let icon = text.right_center() + vec2(NAME_GAP + LIST_ICON_SIZE / 2.0, 0.0);
+        Icon::Right.paint_in(ui, icon, LIST_ICON_SIZE, Palette::of(ui).secondary);
+    });
     let description = format!("{name}, {status}. Show all Apple TVs");
     widgets::describe(ui, &response, &description);
     response

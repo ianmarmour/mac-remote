@@ -157,7 +157,7 @@ impl Clickpad {
     /// Draws the clickpad.
     fn paint(
         &self,
-        ui: &Ui,
+        ui: &mut Ui,
         rect: Rect,
         regions: &[(Button, Response); 5],
         held: &[Button],
@@ -165,42 +165,45 @@ impl Clickpad {
     ) {
         let palette = Palette::of(ui);
         let center = rect.center();
-        glass::lay(
-            ui,
-            Pane {
-                id: Id::unique("clickpad"),
-                rect,
-                radius: RADIUS,
-                opacity: 1.0,
-            },
-        );
-        let painter = ui.painter();
-        for (button, response) in regions {
-            let is_held = held.contains(button)
-                || match self.gesture {
-                    Gesture::Undecided { button: other, .. } | Gesture::Holding(other) => {
-                        *button == other
-                    }
-                    Gesture::None | Gesture::Swiping { .. } => false,
+        let hold = |button: Button| match self.gesture {
+            Gesture::Undecided { button: other, .. } | Gesture::Holding(other)
+                if button == other =>
+            {
+                Hold::Held
+            }
+            _ if held.contains(&button) => Hold::Held,
+            _ => Hold::Released,
+        };
+        let is_held = regions
+            .iter()
+            .any(|(button, response)| widgets::is_held(response, hold(*button)));
+        let pane = Pane {
+            id: Id::unique("clickpad"),
+            rect,
+            radius: RADIUS,
+            opacity: 1.0,
+        };
+        glass::control(ui, pane, is_held, |ui| {
+            let painter = ui.painter();
+            for (button, response) in regions {
+                let fill = widgets::highlight(ui, response, hold(*button));
+                let Some((icon, direction)) = symbol(*button) else {
+                    let radius = CENTER_DIAMETER / 2.0;
+                    painter.circle_filled(center, radius, palette.fill);
+                    let outline = widgets::inner_outline(ui, response);
+                    painter.circle(center, radius, fill, outline);
+                    continue;
                 };
-            let hold = if is_held { Hold::Held } else { Hold::Released };
-            let fill = widgets::highlight(ui, response, hold);
-            let Some((icon, direction)) = symbol(*button) else {
-                let radius = CENTER_DIAMETER / 2.0;
-                painter.circle_filled(center, radius, palette.fill);
-                let outline = widgets::inner_outline(ui, response);
-                painter.circle(center, radius, fill, outline);
-                continue;
-            };
-            let position = center + direction * SYMBOL_DISTANCE;
-            painter.circle(position, SYMBOL_SIZE, fill, widgets::outline(response));
-            icon.paint(ui, position, SYMBOL_SIZE);
-        }
-        if let (Gesture::Swiping { .. }, Some(position)) = (self.gesture, pointer) {
-            let limit = Vec2::splat((SIZE - SWIPE_MARK_DIAMETER - RADIUS) / 2.0);
-            let offset = (position - center).clamp(-limit, limit);
-            painter.circle_filled(center + offset, SWIPE_MARK_DIAMETER / 2.0, palette.pressed);
-        }
+                let position = center + direction * SYMBOL_DISTANCE;
+                painter.circle(position, SYMBOL_SIZE, fill, widgets::outline(response));
+                icon.paint(ui, position, SYMBOL_SIZE);
+            }
+            if let (Gesture::Swiping { .. }, Some(position)) = (self.gesture, pointer) {
+                let limit = Vec2::splat((SIZE - SWIPE_MARK_DIAMETER - RADIUS) / 2.0);
+                let offset = (position - center).clamp(-limit, limit);
+                painter.circle_filled(center + offset, SWIPE_MARK_DIAMETER / 2.0, palette.pressed);
+            }
+        });
     }
 }
 

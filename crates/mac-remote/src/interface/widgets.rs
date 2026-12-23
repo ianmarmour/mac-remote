@@ -44,13 +44,18 @@ pub enum Hold {
 /// Returns the color that shows whether a control on its own glass is used.
 pub fn highlight(ui: &Ui, response: &Response, hold: Hold) -> Color32 {
     let palette = Palette::of(ui);
-    if hold == Hold::Held || response.is_pointer_button_down_on() {
+    if is_held(response, hold) {
         palette.pressed
     } else if response.hovered() {
         palette.fill
     } else {
         Color32::TRANSPARENT
     }
+}
+
+/// Returns whether keys or the pointer hold a control.
+pub fn is_held(response: &Response, hold: Hold) -> bool {
+    hold == Hold::Held || response.is_pointer_button_down_on()
 }
 
 /// Returns the outline of a control.
@@ -84,19 +89,18 @@ pub fn round_button(ui: &mut Ui, icon: Icon, label: &str, diameter: f32, hold: H
 
     let (rect, response) = ui.allocate_exact_size(vec2(diameter, diameter), HOLDABLE);
     let radius = diameter / 2.0;
-    glass::lay(
-        ui,
-        Pane {
-            id: Id::unique(label),
-            rect,
-            radius,
-            opacity: 1.0,
-        },
-    );
-    let fill = highlight(ui, &response, hold);
-    ui.painter()
-        .circle(rect.center(), radius, fill, outline(&response));
-    icon.paint(ui, rect.center(), diameter * ICON_SCALE);
+    let pane = Pane {
+        id: Id::unique(label),
+        rect,
+        radius,
+        opacity: 1.0,
+    };
+    glass::control(ui, pane, is_held(&response, hold), |ui| {
+        let fill = highlight(ui, &response, hold);
+        ui.painter()
+            .circle(rect.center(), radius, fill, outline(&response));
+        icon.paint(ui, rect.center(), diameter * ICON_SCALE);
+    });
     describe(ui, &response, label);
     response
 }

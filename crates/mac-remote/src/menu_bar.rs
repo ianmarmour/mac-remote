@@ -12,7 +12,7 @@ use eframe::{
 };
 use mac_remote::{
     controller::{Command, Controller},
-    interface::{self, Interface},
+    interface::Interface,
     panel::{self, Visibility},
 };
 use objc2::{MainThreadOnly, rc::Retained};
@@ -179,8 +179,7 @@ impl MenuBar {
     /// Shows the glass under the last frame of the interface, and fits the window to it.
     pub fn show_glass(&mut self, ctx: &Context, interface: &Interface) {
         let panes = interface.panes(ctx);
-        let height = interface::height(&panes);
-        self.glass.update(panes, height);
+        self.glass.update(panes, interface.height());
     }
 
     /// Moves the window if the icon moved, for example to another screen.

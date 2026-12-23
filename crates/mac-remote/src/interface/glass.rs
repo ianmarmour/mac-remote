@@ -3,12 +3,16 @@
 use std::mem;
 
 use eframe::egui::{
-    Color32, Context, CornerRadius, Frame, Id, Margin, Plugin, Rect, Shape, Stroke, StrokeKind, Ui,
-    Vec2,
+    Color32, Context, CornerRadius, Frame, Id, Margin, Plugin, Pos2, Rect, Shape, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2,
+    emath::TSTransform,
     epaint::{PathShape, PathStroke, RectShape, RoundedRect, tessellator::path},
 };
 
-use super::theme::{self, Contrast, Glass, Palette};
+use super::{
+    spring,
+    theme::{self, Contrast, Glass, Palette},
+};
 
 /// The corner radius of a card.
 const CARD_RADIUS: f32 = 26.0;
@@ -30,6 +34,14 @@ pub struct Pane {
     pub opacity: f32,
 }
 
+impl Pane {
+    /// Returns whether a point is on the glass.
+    pub fn contains(&self, point: Pos2) -> bool {
+        let inner = self.rect.shrink(self.radius);
+        point.distance(inner.clamp(point)) <= self.radius
+    }
+}
+
 /// Collects the pieces of glass in a window, for a system that draws them.
 #[derive(Debug, Default)]
 pub struct Panes(Vec<Pane>);
@@ -48,6 +60,23 @@ pub fn take(ctx: &Context) -> Vec<Pane> {
 /// Puts glass under everything that is drawn afterwards.
 pub fn lay(ui: &Ui, pane: Pane) {
     ui.painter().add(shape(ui, pane));
+}
+
+/// Draws a control on its own glass, which grows with the control while it is held.
+pub fn control(ui: &mut Ui, pane: Pane, is_held: bool, content: impl FnOnce(&mut Ui)) {
+    let size = pane.rect.size();
+    let center = pane.rect.center();
+    let scale = spring::scale(ui, pane.id, size.max_elem(), is_held);
+    let grown = Pane {
+        rect: Rect::from_center_size(center, scale * size),
+        radius: scale * pane.radius,
+        ..pane
+    };
+    lay(ui, grown);
+    let zoom = TSTransform::new((1.0 - scale) * center.to_vec2(), scale);
+    // The control already has its place in the layout.
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(pane.rect));
+    ui.with_visual_transform(zoom, content);
 }
 
 /// Adds glass that is as wide as the window and as tall as its content.

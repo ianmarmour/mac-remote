@@ -6,6 +6,8 @@ cd "$(dirname "$0")/../target/bundle"
 
 name="Smoke Test"
 patience=30
+# The code of the Escape key.
+escape=53
 home=$(mktemp -d)
 log="$home/Library/Logs/Mac Remote.log"
 settings="$home/Library/Application Support/Mac Remote"
@@ -24,7 +26,23 @@ expect() {
   done
 }
 
-# Opens the application, and brings another one to the front.
+# Opens the application for the first time, and answers its question with the button $1.
+launch_first() {
+  rm -f "$settings/settings.json"
+  : >"$log"
+  open --env "HOME=$home" "Mac Remote.app"
+  expect "asking" "about the login item"
+  sleep 1
+  # The application may not be active yet, so keys could go to another one.
+  osascript - "$1" <<'SCRIPT'
+on run {answer}
+  tell application "System Events" to tell process "Mac Remote" to click button answer of window 1
+end run
+SCRIPT
+  expect found "$name"
+}
+
+# Opens the application again, which asks nothing, and brings another one to the front.
 launch() {
   : >"$log"
   open --env "HOME=$home" "Mac Remote.app"
@@ -63,8 +81,8 @@ SCRIPT
   sleep 2
 }
 
-# Chooses the first item in the menu of the icon with the keyboard.
-choose_first_item() {
+# Opens the menu of the icon.
+open_menu() {
   local edges
   read -ra edges < <(icon)
   osascript -l JavaScript - "${edges[@]}" <<'SCRIPT'
@@ -72,17 +90,23 @@ ObjC.import("CoreGraphics");
 function run(edges) {
   const [left, top, right, bottom] = edges.map(Number);
   const center = { x: (left + right) / 2, y: (top + bottom) / 2 };
-  const post = (event) => {
+  for (const type of [$.kCGEventMouseMoved, $.kCGEventRightMouseDown, $.kCGEventRightMouseUp]) {
+    const event = $.CGEventCreateMouseEvent($(), type, center, $.kCGMouseButtonRight);
     $.CGEventPost($.kCGHIDEventTap, event);
     delay(0.1);
-  };
-  for (const type of [$.kCGEventMouseMoved, $.kCGEventRightMouseDown, $.kCGEventRightMouseUp]) {
-    post($.CGEventCreateMouseEvent($(), type, center, $.kCGMouseButtonRight));
   }
-  delay(1);
-  const [arrowDown, enter] = [125, 36];
-  for (const key of [arrowDown, enter]) {
-    for (const isDown of [true, false]) post($.CGEventCreateKeyboardEvent($(), key, isDown));
+}
+SCRIPT
+}
+
+# Presses and releases the key with the code $1.
+press_key() {
+  osascript -l JavaScript - "$1" <<'SCRIPT'
+ObjC.import("CoreGraphics");
+function run([key]) {
+  for (const isDown of [true, false]) {
+    $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateKeyboardEvent($(), Number(key), isDown));
+    delay(0.1);
   }
 }
 SCRIPT
@@ -166,6 +190,17 @@ dns-sd -R "$name" _companion-link._tcp local 49152 rpMd=AppleTV14,1 rpFl=0x36782
 advertisement=$!
 trap 'quit; kill $advertisement' EXIT
 
+echo "The first start asks whether to open at login."
+launch_first "Don’t Open"
+expect "login item" "login item declined"
+quit
+sleep 1
+# Comes last, because the application asks nothing once macOS opens it at login.
+launch_first "Open at Login"
+expect "login item" "login item added"
+quit
+sleep 1
+
 echo "The icon toggles the window."
 launch
 screencapture -x setup.png
@@ -180,6 +215,7 @@ echo "The remote of a paired Apple TV stays when another application comes to th
 cat >"$settings/settings.json" <<SETTINGS
 {
   "last_device": "$name",
+  "login_decided": true,
   "devices": {
     "$name": {
       "device_id": "00000000-0000-0000-0000-000000000001",
@@ -245,13 +281,12 @@ click_icon
 expect "window changed" Hidden
 sleep 1
 
-echo "The menu changes whether the application opens at login."
+echo "The menu opens without the remote."
 changes=$(grep -c "window changed" "$log")
-for choice in Open StayClosed; do
-  choose_first_item
-  expect "login item" "login item changed choice=$choice"
-  sleep 1
-done
+open_menu
+sleep 1
+press_key "$escape"
+sleep 1
 if (($(grep -c "window changed" "$log") != changes)); then
   echo "a right click on the icon also shows the remote"
   exit 1

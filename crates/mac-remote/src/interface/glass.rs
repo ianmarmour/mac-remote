@@ -10,9 +10,9 @@ use eframe::egui::{
 use super::theme::{self, Contrast, Glass, Palette};
 
 /// The corner radius of a card.
-const CARD_RADIUS: f32 = 30.0;
+const CARD_RADIUS: f32 = 26.0;
 /// The distance between the content of a card and its edge.
-const CARD_MARGIN: i8 = 18;
+const CARD_MARGIN: i8 = 14;
 
 /// A piece of glass.
 #[derive(Debug, Clone, Copy, PartialEq)]

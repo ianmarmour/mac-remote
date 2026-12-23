@@ -13,17 +13,17 @@ use super::{
 use crate::controller::Command;
 
 /// The width and height of the clickpad.
-pub const SIZE: f32 = 288.0;
+pub const SIZE: f32 = 224.0;
 /// The radius of its corners.
-const RADIUS: f32 = 40.0;
+const RADIUS: f32 = 32.0;
 /// The diameter of the part that selects.
-const CENTER_DIAMETER: f32 = 104.0;
+const CENTER_DIAMETER: f32 = 84.0;
 /// The distance between the center and the symbols for directions.
-const SYMBOL_DISTANCE: f32 = 114.0;
+const SYMBOL_DISTANCE: f32 = 88.0;
 /// The size of the symbols for directions.
-const SYMBOL_SIZE: f32 = 19.0;
+const SYMBOL_SIZE: f32 = 16.0;
 /// The diameter of the mark that follows a swipe.
-const SWIPE_MARK_DIAMETER: f32 = 28.0;
+const SWIPE_MARK_DIAMETER: f32 = 24.0;
 /// How far the pointer moves before a press becomes a swipe.
 const SWIPE_DISTANCE: f32 = 8.0;
 /// How long the pointer stays still before a press becomes a hold.

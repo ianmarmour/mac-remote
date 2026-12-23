@@ -115,8 +115,8 @@ mod tests {
             let icon = Rect::from_min_size(pos2(x, 0.0), vec2(30.0, 24.0));
             position_below(icon, screen)
         };
-        assert_eq!(below(1500.0), pos2(1355.0, 24.0));
-        assert_eq!(below(1960.0), pos2(1674.0, 24.0));
+        assert_eq!(below(1500.0), pos2(1387.0, 24.0));
+        assert_eq!(below(1960.0), pos2(1738.0, 24.0));
         assert_eq!(below(1000.0), pos2(1006.0, 24.0));
     }
 }

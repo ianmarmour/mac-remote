@@ -22,7 +22,7 @@ pub use glass::Pane;
 pub use theme::{Appearance, Contrast, Glass, Motion};
 
 /// The largest size of the window's content. The window is transparent around the glass.
-pub const WINDOW_SIZE: [f32; 2] = [320.0, 680.0];
+pub const WINDOW_SIZE: [f32; 2] = [256.0, 560.0];
 
 /// Draws the window and collects what the user asks for.
 #[derive(Debug, Default)]
@@ -306,7 +306,7 @@ mod tests {
         let start = window.center("Select");
         window.0.drag_at(start);
         window.0.step();
-        window.0.hover_at(start + vec2(0.0, 72.0));
+        window.0.hover_at(start + vec2(0.0, 56.0));
         window.0.step();
         window.0.hover_at(start + vec2(0.0, 600.0));
         window.0.step();

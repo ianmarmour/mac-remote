@@ -17,25 +17,25 @@ use super::{
 use crate::controller::{Command, Link, Remote};
 
 /// The height of the glass with the Apple TV's name, and of the button that controls the power.
-const HEADER_HEIGHT: f32 = 48.0;
+const HEADER_HEIGHT: f32 = 40.0;
 /// The distance between the content of the glass with the name and its edge.
-const NAME_PADDING: f32 = 18.0;
+const NAME_PADDING: f32 = 14.0;
 /// The size of the symbol that leads to the list.
-const LIST_ICON_SIZE: f32 = 11.0;
+const LIST_ICON_SIZE: f32 = 10.0;
 /// The diameter of the light that shows the state of the connection.
-const LIGHT_DIAMETER: f32 = 8.0;
+const LIGHT_DIAMETER: f32 = 7.0;
 /// The distance between the light, the name, and the symbol.
-const NAME_GAP: f32 = 9.0;
+const NAME_GAP: f32 = 7.0;
 /// The diameter of the button in the middle of the row below the clickpad.
-const MIDDLE_DIAMETER: f32 = 84.0;
+const MIDDLE_DIAMETER: f32 = 64.0;
 /// The diameter of the buttons at the sides of the row below the clickpad.
-const SIDE_DIAMETER: f32 = 64.0;
+const SIDE_DIAMETER: f32 = 52.0;
 /// The height of the control for the volume.
-const VOLUME_HEIGHT: f32 = 48.0;
+const VOLUME_HEIGHT: f32 = 40.0;
 /// The size of the symbols on the control for the volume.
-const VOLUME_ICON_SIZE: f32 = 18.0;
+const VOLUME_ICON_SIZE: f32 = 15.0;
 /// The height of the text field.
-const TEXT_HEIGHT: f32 = 42.0;
+const TEXT_HEIGHT: f32 = 36.0;
 /// How far the text field moves while it appears.
 const TEXT_SLIDE: f32 = 8.0;
 

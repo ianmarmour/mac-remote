@@ -18,13 +18,13 @@ use super::{
 };
 
 /// The height of a row.
-const ROW_HEIGHT: f32 = 52.0;
+const ROW_HEIGHT: f32 = 46.0;
 /// The distance between the content of a row and its edge.
-const ROW_PADDING: f32 = 14.0;
+const ROW_PADDING: f32 = 12.0;
 /// The distance between the two lines of a row.
 const ROW_LINE_GAP: f32 = 2.0;
 /// The size of the symbol at the end of a row.
-const ROW_ICON_SIZE: f32 = 12.0;
+const ROW_ICON_SIZE: f32 = 10.0;
 /// The width of the outline around the control that has keyboard focus.
 const FOCUS_WIDTH: f32 = 2.0;
 /// The weight of titles, for fonts that have more than one.

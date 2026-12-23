@@ -8,17 +8,17 @@ use eframe::egui::{
 };
 
 /// The size of headings.
-pub const HEADING_SIZE: f32 = 17.0;
+pub const HEADING_SIZE: f32 = 15.0;
 /// The size of most text.
-pub const BODY_SIZE: f32 = 14.0;
+pub const BODY_SIZE: f32 = 13.0;
 /// The size of less important text.
 pub const SMALL_SIZE: f32 = 11.0;
 /// The distance between the glass and the edge of the window, which leaves room for shadows.
 pub const MARGIN: i8 = 16;
 /// The distance between two pieces of glass.
-pub const GAP: f32 = 12.0;
+pub const GAP: f32 = 10.0;
 /// The corner radius of controls that share a piece of glass.
-pub const CORNER_RADIUS: u8 = 14;
+pub const CORNER_RADIUS: u8 = 12;
 
 /// The font of macOS. Other systems use the one that comes with `egui`.
 const SYSTEM_FONT: &str = "/System/Library/Fonts/SFNS.ttf";

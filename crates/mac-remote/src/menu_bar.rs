@@ -12,6 +12,7 @@ use eframe::{
 };
 use mac_remote::{
     controller::{Command, Controller},
+    interface::Interface,
     panel::{self, Click, Panel, Visibility},
 };
 use objc2::rc::Retained;
@@ -23,13 +24,15 @@ use tray_icon::{
     menu::{Menu, PredefinedMenuItem},
 };
 
-use crate::APP_NAME;
+use crate::{APP_NAME, glass::GlassLayer};
 
 /// The icon, whose color macOS adapts to the menu bar.
 const ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
 /// The number of pixels per point in the icon.
 const ICON_SCALE: f64 = 2.0;
 
+/// How often to look for changes to the system settings while the window is visible.
+const SETTINGS_INTERVAL: Duration = Duration::from_secs(1);
 /// How long to wait before looking for an icon that macOS has not placed yet.
 const PLACEMENT_INTERVAL: Duration = Duration::from_millis(50);
 
@@ -52,6 +55,8 @@ pub struct MenuBar {
     panel: Panel,
     /// The window.
     window: Retained<NSWindow>,
+    /// The glass in the window.
+    glass: GlassLayer,
     /// Where the icon was last seen.
     place: Option<Place>,
     /// Proves that this is the main thread, which macOS requires.
@@ -105,19 +110,22 @@ impl MenuBar {
             icon,
             clicks,
             panel: Panel::new(),
+            glass: GlassLayer::new(&window, main_thread).ok_or("the window has no frame")?,
             window,
             place: None,
             main_thread,
         })
     }
 
-    /// Changes a window so that it looks like a part of the menu bar.
+    /// Changes a window so that only the glass in it is visible.
     pub fn attach(window: ViewportBuilder) -> ViewportBuilder {
         window
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
             .with_titlebar_buttons_shown(false)
             .with_title_shown(false)
+            .with_transparent(true)
+            .with_has_shadow(false)
     }
 
     /// Shows or hides the window if necessary. The Apple TV stays connected only while the window
@@ -149,6 +157,19 @@ impl MenuBar {
                 application.hide(None);
             }
         }
+    }
+
+    /// Lets the interface follow the settings of the system.
+    pub fn apply_settings(&self, ctx: &Context, interface: &mut Interface) {
+        interface.follow(ctx, self.glass.appearance());
+        if self.panel.is_shown() {
+            ctx.request_repaint_after(SETTINGS_INTERVAL);
+        }
+    }
+
+    /// Shows the glass under the last frame of the interface.
+    pub fn show_glass(&mut self, ctx: &Context, interface: &Interface) {
+        self.glass.update(interface.panes(ctx));
     }
 
     /// Moves the window if the icon moved, for example to another screen.

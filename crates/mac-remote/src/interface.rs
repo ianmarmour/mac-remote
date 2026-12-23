@@ -2,6 +2,7 @@
 
 mod clickpad;
 mod devices;
+mod glass;
 mod icons;
 mod keys;
 mod pairing;
@@ -12,12 +13,17 @@ mod widgets;
 use eframe::egui::{Align, CentralPanel, Context, Frame, Layout, Margin, RichText, Ui};
 
 use crate::controller::{Command, Snapshot, Stage};
+use glass::Panes;
 use keys::{KeyMode, RemoteKeys};
 use pairing::PairingPrompt;
 use remote::RemoteScreen;
 
-/// The size of the window's content.
-pub const WINDOW_SIZE: [f32; 2] = [320.0, 580.0];
+pub use glass::Pane;
+pub use theme::{Appearance, Contrast, Glass, Motion};
+
+/// The size of the window's content. The window is transparent around the glass, and the lower part
+/// is empty most of the time.
+pub const WINDOW_SIZE: [f32; 2] = [320.0, 680.0];
 
 /// Draws the window and collects what the user asks for.
 #[derive(Debug, Default)]
@@ -26,27 +32,39 @@ pub struct Interface {
     pairing: PairingPrompt,
     /// The remote.
     remote: RemoteScreen,
+    /// How the system wants the window to look.
+    appearance: Appearance,
 }
 
 impl Interface {
     /// Prepares a window for the interface.
     pub fn new(ctx: &Context) -> Self {
-        theme::apply(ctx);
+        theme::prepare(ctx);
         ctx.add_plugin(RemoteKeys::default());
+        ctx.add_plugin(Panes::default());
         Self::default()
+    }
+
+    /// Follows how the system wants the window to look.
+    pub fn follow(&mut self, ctx: &Context, appearance: Appearance) {
+        if self.appearance != appearance {
+            self.appearance = appearance;
+            theme::apply(ctx, appearance);
+        }
+    }
+
+    /// Returns the glass that the system must draw under the last frame.
+    pub fn panes(&self, ctx: &Context) -> Vec<Pane> {
+        glass::take(ctx)
     }
 
     /// Draws the window, and returns what the user asks for.
     pub fn show(&mut self, ui: &mut Ui, snapshot: &Snapshot) -> Vec<Command> {
         let mut commands = Vec::new();
-        let frame = Frame::new()
-            .fill(theme::BACKGROUND)
-            .inner_margin(Margin::same(theme::MARGIN));
+        // An earlier pass for the same frame may have left some.
+        glass::take(ui.ctx());
+        let frame = Frame::new().inner_margin(Margin::same(theme::MARGIN));
         CentralPanel::default().frame(frame).show(ui, |ui| {
-            if let Some(notice) = &snapshot.notice {
-                ui.label(RichText::new(notice).color(theme::ATTENTION));
-                ui.add_space(8.0);
-            }
             if !matches!(snapshot.stage, Stage::Controlling(_)) {
                 self.remote = RemoteScreen::default();
                 ui.ctx().plugin::<RemoteKeys>().lock().mode = KeyMode::Interface;
@@ -54,17 +72,35 @@ impl Interface {
             match &snapshot.stage {
                 Stage::Choosing => {
                     self.pairing = PairingPrompt::default();
-                    devices::show(ui, &snapshot.devices, &mut commands);
-                }
-                Stage::Pairing { device, step } => {
-                    ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                        self.pairing.show(ui, device, *step, &mut commands);
+                    glass::card(ui, "devices", |ui| {
+                        show_notice(ui, snapshot);
+                        devices::show(ui, &snapshot.devices, &mut commands);
                     });
                 }
-                Stage::Controlling(remote) => self.remote.show(ui, remote, &mut commands),
+                Stage::Pairing { device, step } => {
+                    glass::card(ui, "pairing", |ui| {
+                        ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                            show_notice(ui, snapshot);
+                            self.pairing.show(ui, device, *step, &mut commands);
+                        });
+                    });
+                }
+                Stage::Controlling(remote) => {
+                    self.remote.show(ui, remote, &mut commands);
+                    if snapshot.notice.is_some() {
+                        glass::card(ui, "notice", |ui| show_notice(ui, snapshot));
+                    }
+                }
             }
         });
         commands
+    }
+}
+
+/// Tells the user about a problem, if there is one.
+fn show_notice(ui: &mut Ui, snapshot: &Snapshot) {
+    if let Some(notice) = &snapshot.notice {
+        ui.label(RichText::new(notice).color(theme::ATTENTION));
     }
 }
 
@@ -247,7 +283,7 @@ mod tests {
         let start = window.center("Select");
         window.0.drag_at(start);
         window.0.step();
-        window.0.hover_at(start + vec2(0.0, 60.0));
+        window.0.hover_at(start + vec2(0.0, 72.0));
         window.0.step();
         window.0.hover_at(start + vec2(0.0, 600.0));
         window.0.step();

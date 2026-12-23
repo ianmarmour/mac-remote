@@ -106,8 +106,12 @@ fn replace(method: &Method, initializer: Initializer) {
 /// Prepares the window for use while another application is active. Returns whether it is a panel.
 pub fn adapt(window: &NSWindow) -> bool {
     window.setHidesOnDeactivate(false);
-    if let Some(content) = window.contentView() {
-        track_pointer(&content);
+    // With AppKit blur, winit's event view is inside a plain content view.
+    if let Some(view) = window
+        .initialFirstResponder()
+        .or_else(|| window.contentView())
+    {
+        track_pointer(&view);
     }
     window
         .styleMask()

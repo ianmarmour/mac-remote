@@ -10,6 +10,11 @@ license = "MIT"
 repository = "https://github.com/ianmarmour/mac-remote"
 publish = false
 
+# Use public AppKit blur until winit releases the 0.30.x backport.
+# https://github.com/rust-windowing/winit/pull/4832
+[patch.crates-io]
+winit = { git = "https://github.com/rust-windowing/winit.git", rev = "64432f7cff8883005ff7e3d8b7dd53b2c01fb62d" }
+
 [workspace.dependencies]
 block2 = "0.6"
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
@@ -47,3 +52,7 @@ missing_docs_in_private_items = "warn"
 [profile.release]
 lto = "thin"
 strip = "symbols"
+
+# rustc must load proc-macro metadata on the build host. These tools don't ship in the app.
+[profile.release.build-override]
+strip = "none"

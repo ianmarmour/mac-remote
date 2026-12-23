@@ -6,6 +6,7 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- mdns-sd receives Apple TV discovery replies and announcements on UDP port 5353. -->
 	<key>com.apple.security.network.server</key>
 	<true/>
 </dict>

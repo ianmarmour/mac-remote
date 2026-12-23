@@ -16,6 +16,7 @@ rustup target add {aarch64,x86_64}-apple-darwin
 cargo build --locked --release --package mac-remote --target={aarch64,x86_64}-apple-darwin
 lipo -create -output "$contents/MacOS/mac-remote" \
   target/{aarch64,x86_64}-apple-darwin/release/mac-remote
+packaging/check-macos-apis.sh "$contents/MacOS/mac-remote"
 
 # macOS puts icons that it considers irregular on a gray tile, which happens to this one in smaller
 # sizes. It derives them from the larger ones instead.

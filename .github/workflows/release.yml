@@ -20,17 +20,38 @@ jobs:
   publish:
     name: Publish
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Check that the tag names the version
         run: '[ "$GITHUB_REF_NAME" = "v$(cargo pkgid --package mac-remote | sed "s/.*[#@]//")" ]'
+      - name: Check that the secrets for signing exist
+        run: '[ "$ARE_SET" = true ]'
+        env:
+          ARE_SET: >-
+            ${{ secrets.SIGNING_CERTIFICATE != '' && secrets.SIGNING_CERTIFICATE_PASSWORD != ''
+            && secrets.NOTARY_KEY != '' && secrets.NOTARY_KEY_ID != ''
+            && secrets.NOTARY_ISSUER_ID != '' }}
       - uses: ./.github/actions/setup
         with:
           cache: build
       - run: packaging/bundle.sh
+      # The certificate arrives only now, so that no dependency can use it while it is compiled.
+      - run: packaging/import-certificate.sh
+        env:
+          SIGNING_CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+      - name: Store the key for the notary service
+        run: (umask 077 && printf '%s' "$NOTARY_KEY" >"$RUNNER_TEMP/notary.p8")
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+      - run: packaging/sign.sh
+        env:
+          NOTARY_KEY_FILE: ${{ runner.temp }}/notary.p8
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
       - run: packaging/smoke-test.sh
       - name: Publish the release with the notes from the tag
         run: |

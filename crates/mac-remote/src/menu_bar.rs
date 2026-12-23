@@ -12,7 +12,7 @@ use eframe::{
 };
 use mac_remote::{
     controller::{Command, Controller},
-    interface::Interface,
+    interface::{self, Interface},
     panel::{self, Click, Panel, Visibility},
 };
 use objc2::rc::Retained;
@@ -110,7 +110,7 @@ impl MenuBar {
             icon,
             clicks,
             panel: Panel::new(),
-            glass: GlassLayer::new(&window, main_thread).ok_or("the window has no frame")?,
+            glass: GlassLayer::new(window.clone(), main_thread).ok_or("the window has no frame")?,
             window,
             place: None,
             main_thread,
@@ -167,9 +167,12 @@ impl MenuBar {
         }
     }
 
-    /// Shows the glass under the last frame of the interface.
+    /// Shows the glass under the last frame of the interface, and fits the window to it. An empty
+    /// part of the window would take clicks from the windows behind it.
     pub fn show_glass(&mut self, ctx: &Context, interface: &Interface) {
-        self.glass.update(interface.panes(ctx));
+        let panes = interface.panes(ctx);
+        let height = interface::height(&panes);
+        self.glass.update(panes, height);
     }
 
     /// Moves the window if the icon moved, for example to another screen.

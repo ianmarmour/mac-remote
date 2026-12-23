@@ -73,15 +73,15 @@ One window of up to 224 × 528 pt, built with `egui`. It shows exactly one of th
 
 #### Menu Bar
 
-The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it if it has the keyboard focus. The icon is highlighted while the window is visible. A right click opens a menu with one item, which quits.
+The application has an icon in the menu bar and none in the Dock. A click shows the window centered below the icon, without a title bar, or hides it if it has the keyboard focus. The icon is highlighted while the window is visible. The application draws the highlight, because the one of the system button only appears for menus since macOS 27. A right click opens a menu with one item, which quits.
 
 The window stays when another application takes the focus, so the remote remains at hand while something plays. Hiding returns the focus to the previous application and closes the connection, so the Apple TV releases every button and an idle Mac keeps no connection open. Showing the remote connects again.
 
 #### Glass
 
-The window is transparent. Its content floats over the desktop on separate pieces of glass, like the controls in the Control Center.
+The window is transparent and as small as its content, which floats over the desktop on separate pieces of glass, like the controls in the Control Center.
 
-macOS draws the glass. The interface reports the position, corner radius, and opacity of each piece after every frame, and the application moves an `NSGlassEffectView` there [[8]](#citations), under the surface that `egui` draws on. These views follow the Liquid Glass setting of the system and its setting to reduce transparency. A faint shade under each piece keeps the glass darker than the symbols on it, even over a white window. Before macOS 26, an `NSVisualEffectView` blurs the desktop instead.
+macOS draws the glass. The interface reports the position, corner radius, and opacity of each piece after every frame, and the application moves an `NSGlassEffectView` there [[8]](#citations). These views are in a second window right behind the one that `egui` draws on. It never takes the keyboard focus, because macOS 27 draws clearer glass in the window that has it, and symbols are hard to read on that. It also leaves room for the shadows around the glass, and lets clicks through. These views follow the Liquid Glass setting of the system and its setting to reduce transparency. A faint shade under each piece keeps the glass darker than the symbols on it, even over a white window. Before macOS 26, an `NSVisualEffectView` blurs the desktop instead.
 
 The interface draws the text, the symbols, and the highlights. The symbols are light in light and dark windows, like in the Control Center. The interface outlines every control if the system increases the contrast, and skips animations if the system reduces motion. macOS announces these two changes only to unsafe code, so the application checks them once a second while the window is visible.
 
@@ -179,7 +179,7 @@ A version tag starts a workflow that builds the bundle for Apple silicon and Int
 
 - **Media Remote Protocol over AirPlay 2**: adds now-playing metadata, but needs an RTSP control channel, a protobuf data channel, and a second pairing for the same buttons.
 - **Bundling `pyatv`**: complete and proven, but ships a Python runtime inside a Rust application. It is used as the reference and the interoperability peer instead.
-- **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests. Only the menu bar and the glass use AppKit, through calls that need no `unsafe`.
+- **AppKit through `objc2`**: a native look, at the cost of `unsafe` code throughout the interface. `egui` runs the same interface code headless in tests. Only the menu bar and the glass use AppKit, and only the call that attaches the window with the glass needs `unsafe`.
 - **Now Playing in Control Center**: `MPRemoteCommandCenter` carries playback commands to an application that plays something [[6]](#citations), but no arrows, selection, or text.
 - **`srp` crate**: version 0.6.0 computes the client proof as `H(A | B | K)` [[3]](#citations), which HAP rejects because it omits the group, user name, and salt.
 - **Keychain**: development builds have an ad-hoc signature that changes every time, so macOS would ask for the login password after each of them.

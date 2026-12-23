@@ -20,6 +20,8 @@
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_companion-link._tcp</string>

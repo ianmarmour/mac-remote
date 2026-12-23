@@ -2,4 +2,5 @@
 
 pub mod controller;
 pub mod interface;
+pub mod panel;
 pub mod settings;

@@ -1,5 +1,8 @@
 //! Controls the Apple TVs on the local network from a Mac.
 
+#[cfg(target_os = "macos")]
+mod menu_bar;
+
 use std::{
     env,
     error::Error,
@@ -11,6 +14,8 @@ use std::{
 };
 
 use companion::Discovery;
+#[cfg(target_os = "macos")]
+use eframe::egui::Context;
 use eframe::{
     App, CreationContext, Frame, NativeOptions,
     egui::{Ui, ViewportBuilder},
@@ -20,6 +25,8 @@ use mac_remote::{
     interface::{Interface, WINDOW_SIZE},
     settings::SettingsFile,
 };
+#[cfg(target_os = "macos")]
+use menu_bar::MenuBar;
 use tracing::{error, info, level_filters::LevelFilter};
 use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -40,14 +47,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     run(&home).inspect_err(|error| error!(%error, "stopped"))
 }
 
-/// Shows the window until the user closes it.
+/// Runs the application until the user quits it.
 fn run(home: &Path) -> Result<(), Box<dyn Error>> {
+    let viewport = ViewportBuilder::default()
+        .with_title(APP_NAME)
+        .with_inner_size(WINDOW_SIZE)
+        .with_resizable(false)
+        .with_maximize_button(false);
+    #[cfg(target_os = "macos")]
+    let viewport = MenuBar::attach(viewport);
     let options = NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_title(APP_NAME)
-            .with_inner_size(WINDOW_SIZE)
-            .with_resizable(false)
-            .with_maximize_button(false),
+        viewport,
         ..NativeOptions::default()
     };
     let settings = SettingsFile::new(home.join(SETTINGS_PATH));
@@ -67,11 +77,17 @@ struct MacRemote {
     controller: Controller,
     /// Searches the network.
     _discovery: Discovery,
+    /// Shows and hides the window.
+    #[cfg(target_os = "macos")]
+    menu_bar: MenuBar,
 }
 
 impl MacRemote {
     /// Starts the threads behind the window.
-    fn new(context: &CreationContext<'_>, settings: SettingsFile) -> companion::Result<Self> {
+    fn new(
+        context: &CreationContext<'_>,
+        settings: SettingsFile,
+    ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let ctx = context.egui_ctx.clone();
         let controller = Controller::start(settings, computer_name(), move || {
             ctx.request_repaint();
@@ -80,11 +96,18 @@ impl MacRemote {
             interface: Interface::new(&context.egui_ctx),
             _discovery: controller.search()?,
             controller,
+            #[cfg(target_os = "macos")]
+            menu_bar: MenuBar::new(&context.egui_ctx)?,
         })
     }
 }
 
 impl App for MacRemote {
+    #[cfg(target_os = "macos")]
+    fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
+        self.menu_bar.update(ctx, &self.controller);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         let snapshot = self.controller.snapshot();
         for command in self.interface.show(ui, &snapshot) {

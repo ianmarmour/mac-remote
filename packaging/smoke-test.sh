@@ -36,24 +36,29 @@ launch() {
 # Opens the application like macOS does at login, which says so in the first event.
 launch_at_login() {
   : >"$log"
-  osascript -l JavaScript - "$PWD/Mac Remote.app" "$home" <<'SCRIPT'
-ObjC.import("AppKit");
-const code = (text) => [...text].reduce((code, letter) => code * 256 + letter.charCodeAt(0), 0);
-function run([application, home]) {
-  const Event = $.NSAppleEventDescriptor;
-  const event = Event.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
-    code("aevt"), code("oapp"), $(), -1, 0,
-  );
-  event.setParamDescriptorForKeyword(Event.descriptorWithEnumCode(code("lgit")), code("prdt"));
-  const configuration = $.NSWorkspaceOpenConfiguration.configuration;
-  configuration.appleEvent = event;
-  configuration.environment = $({ HOME: home });
-  $.NSWorkspace.sharedWorkspace.openApplicationAtURLConfigurationCompletionHandler(
-    $.NSURL.fileURLWithPath(application), configuration, $(),
-  );
-  delay(2);
+  cat >"$home/login.swift" <<'SCRIPT'
+import AppKit
+
+let event = NSAppleEventDescriptor(
+  eventClass: AEEventClass(kCoreEventClass),
+  eventID: AEEventID(kAEOpenApplication),
+  targetDescriptor: nil,
+  returnID: AEReturnID(kAutoGenerateReturnID),
+  transactionID: AETransactionID(kAnyTransactionID)
+)
+let reason = NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem))
+event.setParam(reason, forKeyword: AEKeyword(keyAEPropData))
+let configuration = NSWorkspace.OpenConfiguration()
+configuration.appleEvent = event
+configuration.environment = ["HOME": CommandLine.arguments[2]]
+let application = URL(fileURLWithPath: CommandLine.arguments[1])
+NSWorkspace.shared.openApplication(at: application, configuration: configuration) { _, error in
+  if let error { print(error) }
+  exit(error == nil ? 0 : 1)
 }
+dispatchMain()
 SCRIPT
+  swift "$home/login.swift" "$PWD/Mac Remote.app" "$home"
   expect found "$name"
   sleep 2
 }

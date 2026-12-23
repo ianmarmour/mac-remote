@@ -12,8 +12,8 @@ use eframe::{egui::Context, icon_data};
 use mac_remote::panel::{Click, Visibility};
 use objc2::{MainThreadOnly, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSEvent, NSEventMask, NSEventType,
-    NSScreen, NSStatusBarButton, NSTitlePosition, NSView, NSWindowOrderingMode,
+    NSBox, NSBoxType, NSColor, NSEvent, NSEventMask, NSEventType, NSScreen, NSStatusBarButton,
+    NSTitlePosition, NSView, NSWindowOrderingMode,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 use tray_icon::{
@@ -23,15 +23,13 @@ use tray_icon::{
 
 use crate::{APP_NAME, session::Sessions};
 
-/// The icon, whose color macOS adapts to the menu bar.
+/// The icon, whose color macOS adapts to the menu bar. Its transparent sides give the mark its width.
 const ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
 /// The number of pixels per point in the icon.
 const ICON_SCALE: f64 = 2.0;
 
 /// The height of the mark that macOS draws on an icon with an open window.
 const MARK_HEIGHT: f64 = 24.0;
-/// How far the mark extends beyond each side of the button with the icon.
-const MARK_OVERHANG: f64 = 8.0;
 /// How visible the mark is, from 0 to 1.
 const MARK_OPACITY: f64 = 0.12;
 
@@ -62,8 +60,29 @@ enum Mark {
         sessions: Sessions,
         /// Looks like the mark while the window is visible without a session, which only a click on
         /// the icon starts.
-        substitute: Retained<NSView>,
+        substitute: Substitute,
     },
+}
+
+/// Looks like the mark of macOS.
+struct Substitute {
+    /// Makes the capsule translucent.
+    mark: Retained<NSView>,
+    /// The shape of the mark.
+    capsule: Retained<NSBox>,
+}
+
+impl Substitute {
+    /// Shows or hides the mark. It is as wide as the button, because the window of the button cuts off
+    /// anything beyond that. macOS decides on the size of the button only after adding it.
+    fn show(&self, is_shown: bool, button: &NSStatusBarButton) {
+        let bounds = button.bounds().size;
+        let size = NSSize::new(bounds.width, MARK_HEIGHT);
+        let origin = NSPoint::new(0.0, (bounds.height - MARK_HEIGHT) / 2.0);
+        self.mark.setFrame(NSRect::new(origin, size));
+        self.capsule.setFrame(NSRect::new(NSPoint::ZERO, size));
+        self.mark.setHidden(!is_shown);
+    }
 }
 
 impl StatusIcon {
@@ -121,7 +140,7 @@ impl StatusIcon {
                 if !is_shown {
                     sessions.end();
                 }
-                substitute.setHidden(!is_shown || sessions.start().is_some());
+                substitute.show(is_shown && sessions.start().is_none(), &self.button);
             }
         }
     }
@@ -190,28 +209,19 @@ fn contains(area: NSRect, point: NSPoint) -> bool {
     (0.0..area.size.width).contains(&offset.x) && (0.0..area.size.height).contains(&offset.y)
 }
 
-/// Adds a view to the button that looks like the mark that macOS draws.
-fn add_substitute(button: &NSStatusBarButton, main_thread: MainThreadMarker) -> Retained<NSView> {
-    let bounds = button.bounds().size;
-    let size = NSSize::new(bounds.width + 2.0 * MARK_OVERHANG, MARK_HEIGHT);
-    let origin = NSPoint::new(-MARK_OVERHANG, (bounds.height - MARK_HEIGHT) / 2.0);
-    let capsule = NSBox::initWithFrame(NSBox::alloc(main_thread), NSRect::new(NSPoint::ZERO, size));
+/// Adds a view to the button that looks like the mark of macOS.
+fn add_substitute(button: &NSStatusBarButton, main_thread: MainThreadMarker) -> Substitute {
+    let capsule = NSBox::initWithFrame(NSBox::alloc(main_thread), NSRect::ZERO);
     capsule.setBoxType(NSBoxType::Custom);
     capsule.setTitlePosition(NSTitlePosition::NoTitle);
     capsule.setBorderWidth(0.0);
     capsule.setCornerRadius(MARK_HEIGHT / 2.0);
     capsule.setFillColor(&NSColor::labelColor());
-    capsule.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
     // macOS doesn't draw a box that is translucent itself until its color changes.
-    let mark = NSView::initWithFrame(NSView::alloc(main_thread), NSRect::new(origin, size));
+    let mark = NSView::initWithFrame(NSView::alloc(main_thread), NSRect::ZERO);
     mark.setAlphaValue(MARK_OPACITY);
     mark.addSubview(&capsule);
-    mark.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable
-            | NSAutoresizingMaskOptions::ViewMinYMargin
-            | NSAutoresizingMaskOptions::ViewMaxYMargin,
-    );
     // The view that receives the clicks stays on top.
     button.addSubview_positioned_relativeTo(&mark, NSWindowOrderingMode::Below, None);
-    mark
+    Substitute { mark, capsule }
 }

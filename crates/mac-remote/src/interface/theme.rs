@@ -4,7 +4,7 @@ use std::{fs, sync::Arc};
 
 use eframe::egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Id,
-    Stroke, TextStyle, Theme, Ui, epaint::text::VariationCoords, vec2,
+    Stroke, TextStyle, Theme, Ui, emath::easing, epaint::text::VariationCoords, vec2,
 };
 
 /// The size of most text.
@@ -26,7 +26,7 @@ const SYSTEM_FONT: &str = "/System/Library/Fonts/SFNS.ttf";
 /// text, which are wider and further apart than the ones for headlines.
 const OPTICAL_SIZE: f32 = 17.0;
 /// How long something takes to appear or disappear, in seconds.
-const ANIMATION_TIME: f32 = 0.2;
+const ANIMATION_TIME: f32 = 0.3;
 
 /// How the system wants windows to look.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -140,7 +140,13 @@ pub fn appearance(ctx: &Context) -> Appearance {
 /// Returns how visible something is that appears or disappears, from 0 to 1.
 pub fn visibility(ui: &Ui, id: Id, is_shown: bool) -> f32 {
     let ctx = ui.ctx();
-    ctx.animate_bool_with_time(id, is_shown, animation_time(ctx))
+    fade(ctx, id, is_shown, animation_time(ctx))
+}
+
+/// Returns how visible something is, from 0 to 1. It changes slowly at the start and at the end, like
+/// the animations of macOS.
+pub fn fade(ctx: &Context, id: Id, is_shown: bool, time: f32) -> f32 {
+    ctx.animate_bool_with_time_and_easing(id, is_shown, time, easing::quadratic_in_out)
 }
 
 /// Returns how long something takes to appear or disappear, in seconds.

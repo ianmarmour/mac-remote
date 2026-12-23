@@ -82,6 +82,28 @@ function run(edges) {
 SCRIPT
 }
 
+# Prints every new opacity of the window for a few seconds, from 0 to 1.
+watch_opacity() {
+  osascript -l JavaScript <<'SCRIPT'
+ObjC.import("CoreGraphics");
+function run() {
+  const seen = [];
+  const end = Date.now() + 4000;
+  while (Date.now() < end) {
+    const list = $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID);
+    // The icon is a window, too.
+    const window = ObjC.deepUnwrap(ObjC.castRefToObject(list)).find(
+      (window) => window.kCGWindowOwnerName === "Mac Remote" && window.kCGWindowBounds.Height > 100,
+    );
+    const opacity = window ? window.kCGWindowAlpha.toFixed(2) : "gone";
+    if (seen.at(-1) !== opacity) seen.push(opacity);
+    delay(0.01);
+  }
+  return seen.join(" ");
+}
+SCRIPT
+}
+
 dns-sd -R "$name" _companion-link._tcp local 49152 rpMd=AppleTV14,1 rpFl=0x36782 >/dev/null &
 advertisement=$!
 trap 'quit; kill $advertisement' EXIT
@@ -136,10 +158,15 @@ echo "A click between the pieces of glass hides the remote."
 click_window 0 55
 expect "window changed" Hidden
 
-echo "A click on the desktop hides the remote."
+echo "A click on the desktop fades the remote out."
 sleep 1
 click_icon
 expect "window changed" Shown
+watch_opacity >opacity.txt &
+watcher=$!
 sleep 1
 click 0 300 200 500
 expect "window changed" Hidden
+wait $watcher
+cat opacity.txt
+grep -E "^1.00 0\..* gone$" opacity.txt

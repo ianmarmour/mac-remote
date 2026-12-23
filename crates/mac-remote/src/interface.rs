@@ -77,7 +77,7 @@ impl Interface {
             Visibility::Shown => (true, 0.0),
             Visibility::Hidden => (false, theme::animation_time(ctx)),
         };
-        ctx.animate_bool_with_time(Id::unique("window"), is_shown, time)
+        theme::fade(ctx, Id::unique("window"), is_shown, time)
     }
 
     /// Returns whether the user just clicked next to the glass of the last frame.
